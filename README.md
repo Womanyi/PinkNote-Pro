@@ -1,0 +1,3 @@
+# PinkNote Pro
+
+初始化中…
