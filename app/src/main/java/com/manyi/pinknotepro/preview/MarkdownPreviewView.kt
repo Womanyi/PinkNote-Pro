@@ -38,6 +38,12 @@ class MarkdownPreviewView @JvmOverloads constructor(
     var onUpdateTable: ((Int, String) -> Unit)? = null
     /** 查看模式下选中文字：line 为源码行号（0 起，-1 表示没有有效选区），text 为选中纯文本 */
     var onSelection: ((Int, String) -> Unit)? = null
+    /** 所见即所得编辑：DOM 内容变化后回传最新 Markdown（仅笔记编辑页注册） */
+    var onContentChange: ((String) -> Unit)? = null
+    /** 点按公式块 / 代码块：kind = "code" | "math"，payload = 代码（首行语言）或 LaTeX，uid 为块标识 */
+    var onEditAtomic: ((String, String, String) -> Unit)? = null
+    /** 编辑提示（如：表格单元格里不能设置标题） */
+    var onNotice: ((String) -> Unit)? = null
     private var readyNotified = false
 
     init {
@@ -130,6 +136,21 @@ class MarkdownPreviewView @JvmOverloads constructor(
         fun onSelection(line: Int, text: String) {
             post { onSelection?.invoke(line, text) }
         }
+
+        @JavascriptInterface
+        fun onContentChange(markdown: String) {
+            post { onContentChange?.invoke(markdown) }
+        }
+
+        @JavascriptInterface
+        fun onEditAtomic(kind: String, payload: String, uid: String) {
+            post { onEditAtomic?.invoke(kind, payload, uid) }
+        }
+
+        @JavascriptInterface
+        fun onNotice(message: String) {
+            post { onNotice?.invoke(message) }
+        }
     }
 
     private fun handleUri(url: String) {
@@ -163,6 +184,38 @@ class MarkdownPreviewView @JvmOverloads constructor(
     fun render(markdown: String) {
         evaluateJavascript(
             "(function(){ if (window.PinkNoteMD) { window.PinkNoteMD.render(" + Json.stringify(markdown) + "); window.PinkNoteMD.notifyReady(); } })();",
+            null,
+        )
+    }
+
+    /** 在编辑页调用所见即所得工具栏命令（heading / inline / block / link / insertText）。 */
+    fun execCommand(action: String, arg: String = "") {
+        evaluateJavascript(
+            "(function(){ if (window.PinkNoteRich) window.PinkNoteRich.command(" + Json.stringify(action) + ", " + Json.stringify(arg) + "); })();",
+            null,
+        )
+    }
+
+    /** 在当前光标处插入内容：inline=true 为图片 / 贴纸 / 附件引用 / 行内公式，false 为表格 / 代码块 / 块级公式。 */
+    fun insertMarkdown(markdown: String, inline: Boolean) {
+        evaluateJavascript(
+            "(function(){ if (window.PinkNoteRich) window.PinkNoteRich.insertMarkdown(" + Json.stringify(markdown) + ", " + (if (inline) "true" else "false") + "); })();",
+            null,
+        )
+    }
+
+    /** 插入纯文本（表情 / 颜文字），不经 Markdown 解析。 */
+    fun insertText(text: String) {
+        evaluateJavascript(
+            "(function(){ if (window.PinkNoteRich) window.PinkNoteRich.insertText(" + Json.stringify(text) + "); })();",
+            null,
+        )
+    }
+
+    /** 用新的 Markdown 替换某个原子块（公式 / 代码块 / 表格），保持所在位置不变。 */
+    fun replaceBlock(uid: String, markdown: String) {
+        evaluateJavascript(
+            "(function(){ if (window.PinkNoteRich) window.PinkNoteRich.replaceBlock(" + Json.stringify(uid) + ", " + Json.stringify(markdown) + "); })();",
             null,
         )
     }

@@ -208,4 +208,40 @@ class MarkdownActionsTest {
         assertEquals("![贴纸](sticker:cherry)", MarkdownActions.stickerMarkdown("cherry", "贴纸"))
         assertEquals("![图片](img_1.png)", MarkdownActions.imageMarkdown("img_1.png", "图片"))
     }
+
+    @Test
+    fun auto_title_prefers_first_h1_outside_code_fences() {
+        assertEquals("第一个标题", MarkdownActions.firstHeading("# 第一个标题\n\n## 副标题\n\n# 第二个标题", 1))
+        assertEquals("副标题", MarkdownActions.firstHeading("正文一行\n\n## 副标题\n", 2))
+        assertEquals("真正标题", MarkdownActions.firstHeading("```sh\n# 这是代码注释\n```\n\n# 真正标题\n", 1))
+        assertNull(MarkdownActions.firstHeading("正文没有标题\n\n```kotlin\n# 注释\n```\n", 1))
+        // 无 H1 时自动取首行（去 Markdown 标记）
+        assertEquals("正文一行", MarkdownActions.autoTitle("正文一行\n\n后续重点\n"))
+        // 有 H1 时优先 H1 而不是首行（即使 H1 不在第一行）
+        assertEquals("一级", MarkdownActions.autoTitle("## 小标题\n\n# 一级\n"))
+        assertEquals("苹果 香蕉", MarkdownActions.autoTitle("**苹果** *香蕉*\n"))
+        assertEquals("", MarkdownActions.autoTitle(""))
+    }
+
+    @Test
+    fun auto_title_clamps_long_h1_and_handles_setext_or_missing_h1() {
+        val long = "一".repeat(40)
+        val t = MarkdownActions.autoTitle("# $long\n")
+        assertEquals(25, t.length)
+        assertTrue(t.endsWith("…"))
+        // Setext 一级标题不识别为 H1 时退回首行纯文本（保持旧行为）
+        assertEquals("旧式标题", MarkdownActions.autoTitle("旧式标题\n===\n"))
+        // 空文档 / 只有空白 → 空串（由 Note.displayTitle 兜底为「未命名笔记」）
+        assertEquals("", MarkdownActions.autoTitle("   \n\n"))
+    }
+
+    @Test
+    fun display_title_uses_auto_title_when_explicit_title_empty() {
+        val n1 = Note(title = "", body = "正文开头\n\n# 正文里的一级标题\n")
+        assertEquals("正文里的一级标题", n1.displayTitle())
+        val n2 = Note(title = "手动标题", body = "# 正文里的一级标题\n")
+        assertEquals("手动标题", n2.displayTitle())
+        val n3 = Note(title = "", body = "")
+        assertEquals("未命名笔记", n3.displayTitle())
+    }
 }

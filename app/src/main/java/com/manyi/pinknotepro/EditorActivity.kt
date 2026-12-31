@@ -1,22 +1,24 @@
 package com.manyi.pinknotepro
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.Color
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.text.Editable
+import android.text.SpannableString
+import android.text.Spanned
 import android.text.InputType
 import android.text.TextUtils
 import android.text.TextWatcher
+import android.text.style.ForegroundColorSpan
 import android.view.Gravity
-import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
-import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
@@ -30,7 +32,6 @@ import com.manyi.pinknotepro.data.Attachment
 import com.manyi.pinknotepro.data.AttachmentStore
 import com.manyi.pinknotepro.data.MarkdownActions
 import com.manyi.pinknotepro.data.Note
-import com.manyi.pinknotepro.data.Settings
 import com.manyi.pinknotepro.data.StickerStore
 import com.manyi.pinknotepro.export.MarkdownExporter
 import com.manyi.pinknotepro.export.PdfExporter
@@ -38,17 +39,13 @@ import com.manyi.pinknotepro.preview.MarkdownPreviewView
 import com.manyi.pinknotepro.preview.PreviewHtml
 import com.manyi.pinknotepro.ui.Palette
 import com.manyi.pinknotepro.ui.PinkBaseActivity
-import com.manyi.pinknotepro.ui.UiKit
 import com.manyi.pinknotepro.ui.design.WeilianDialogs
 import com.manyi.pinknotepro.ui.design.WeilianMotion
 import com.manyi.pinknotepro.ui.design.dp
-import com.manyi.pinknotepro.ui.design.gradientBg
 import com.manyi.pinknotepro.ui.design.iconButton
 import com.manyi.pinknotepro.ui.design.primaryButton
 import com.manyi.pinknotepro.ui.design.rippleBg
 import com.manyi.pinknotepro.ui.design.roundedBg
-import com.manyi.pinknotepro.ui.design.textView
-import com.manyi.pinknotepro.ui.iconUi
 import com.manyi.pinknotepro.ui.labelUi
 import com.manyi.pinknotepro.ui.sheets.CodeBlockEditSheet
 import com.manyi.pinknotepro.ui.sheets.FormulaEditSheet
@@ -57,14 +54,17 @@ import com.manyi.pinknotepro.ui.sheets.Panels
 import com.manyi.pinknotepro.ui.sheets.TableEditSheet
 import com.manyi.pinknotepro.util.FileOpener
 import com.manyi.pinknotepro.util.Formats
-import io.noties.markwon.Markwon
-import io.noties.markwon.editor.MarkwonEditor
-import io.noties.markwon.editor.MarkwonEditorTextWatcher
 import java.io.File
 import java.io.FileOutputStream
 import java.util.ArrayDeque
 import java.util.UUID
 
+/**
+ * 笔记页（v1.1.0）：删除源码编辑模式，进入即「所见即所得预览」。
+ * - 预览内直接编辑正文（段落 / 标题 / 列表 / 引用 / 任务列表 / 表格）；公式块、代码块点按弹层编辑
+ * - 顶栏「预览 | 源码」一键切换：源码为只读等宽高亮，由当前富文本内容自动生成
+ * - 自动保存 1 秒；保存提示徽标；标题栏独立，正文 H1 不再重复显示；标题为空时自动识别首个 H1 / 首行
+ */
 class EditorActivity : PinkBaseActivity() {
 
     companion object {
@@ -72,26 +72,21 @@ class EditorActivity : PinkBaseActivity() {
         const val EXTRA_FOLDER_ID = "folder_id"
     }
 
-    private data class Snapshot(val text: String, val start: Int, val end: Int)
-
     private lateinit var root: FrameLayout
     private lateinit var titleField: AppCompatEditText
-    private lateinit var bodyField: AppCompatEditText
-    private lateinit var editScroll: ScrollView
     private lateinit var previewView: MarkdownPreviewView
+    private lateinit var sourceContainer: LinearLayout
+    private lateinit var sourceView: TextView
     private lateinit var toolbarHost: HorizontalScrollView
     private lateinit var toolbarArea: LinearLayout
     private lateinit var toolbarToggle: TextView
     private var toolbarCollapsed = false
-    private lateinit var previewBar: HorizontalScrollView
     private lateinit var previewSelBar: HorizontalScrollView
     private lateinit var saveBadge: TextView
-    private lateinit var selHint: TextView
     private lateinit var attachmentsBox: LinearLayout
-    private lateinit var richBanner: TextView
     private lateinit var statusLabel: TextView
-    private lateinit var editChip: TextView
     private lateinit var previewChip: TextView
+    private lateinit var sourceChip: TextView
     private lateinit var saveBtn: MaterialButton
 
     private var noteId: String? = null
@@ -100,17 +95,30 @@ class EditorActivity : PinkBaseActivity() {
     private var current: Note = Note()
     private val attachments = mutableListOf<Attachment>()
     private var dirty = false
-    private var previewMode = false
-    private var selLine: Int = -1
-    private var selText: String = ""
+    private var sourceMode = false
+    private var pageReady = false
     private var restoring = false
+    private var lastRenderedMd = ""
+    private var loadedMd = ""
+    private var bodyText: String = ""
+
     private val handler = Handler(Looper.getMainLooper())
-    private val undoStack = ArrayDeque<Snapshot>()
-    private val redoStack = ArrayDeque<Snapshot>()
-    private var typingSnapshot: Runnable? = null
+    private val undoStack = ArrayDeque<String>()
+    private val redoStack = ArrayDeque<String>()
+    private var undoBurstOpen = false
+    private var pendingUndoText: String? = null
+    private val undoCommit = Runnable {
+        if (undoBurstOpen) {
+            undoBurstOpen = false
+            val t = pendingUndoText
+            pendingUndoText = null
+            if (t != null && t != bodyText) pushUndo(t)
+        }
+    }
+    private val autoSave = Runnable { if (dirty && settings().autoSave) saveSilently(auto = true) }
+
     private var pendingMdExport: String? = null
     private var pendingPdfTitle: String? = null
-    private val autoSave = Runnable { if (dirty && settings().autoSave) saveSilently(auto = true) }
 
     private val pickImage = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) handlePickedImage(uri)
@@ -174,6 +182,7 @@ class EditorActivity : PinkBaseActivity() {
         setContentView(root)
         val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(column, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+
         // 保存提示徽标（顶部居中浮动，淡入滑出）
         saveBadge = labelUi("已保存", 12f, p.onPrimaryContainer, true).apply {
             gravity = Gravity.CENTER
@@ -187,7 +196,7 @@ class EditorActivity : PinkBaseActivity() {
             topMargin = dp(62)
         })
 
-        // 顶栏
+        // 顶栏：返回｜状态｜预览/源码｜保存｜更多
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -199,12 +208,13 @@ class EditorActivity : PinkBaseActivity() {
         statusLabel = labelUi("已保存", 11.5f, p.onSurfaceVariant).apply {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
+            setPadding(dp(2), 0, 0, 0)
         }
         topBar.addView(statusLabel, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        editChip = segmentedLabel("编辑") { setPreview(false) }
-        previewChip = segmentedLabel("预览") { setPreview(true) }
-        topBar.addView(editChip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(4) })
-        topBar.addView(previewChip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) })
+        previewChip = segmentedLabel("预览") { setSourceMode(false) }
+        sourceChip = segmentedLabel("源码") { setSourceMode(true) }
+        topBar.addView(previewChip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(4) })
+        topBar.addView(sourceChip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) })
         saveBtn = primaryButton("保存")
         saveBtn.setOnClickListener { manualSave() }
         topBar.addView(saveBtn)
@@ -213,7 +223,7 @@ class EditorActivity : PinkBaseActivity() {
         topBar.addView(more)
         column.addView(topBar)
 
-        // 标题
+        // 标题（独立于正文；为空的初始状态自动识别首个 H1 / 首行）
         titleField = AppCompatEditText(this).apply {
             hint = "标题（可留空）"
             textSize = 16f
@@ -228,7 +238,11 @@ class EditorActivity : PinkBaseActivity() {
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-                override fun afterTextChanged(s: Editable?) { if (!restoring) markDirty() }
+                override fun afterTextChanged(s: Editable?) {
+                    if (restoring) return
+                    markDirty()
+                    updateTitleHint()
+                }
             })
         }
         column.addView(titleField, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
@@ -240,91 +254,64 @@ class EditorActivity : PinkBaseActivity() {
             bottomMargin = dp(4)
         })
 
-        // 内容区：编辑 ScrollView 与预览 WebView 叠放
+        // 内容区：可直接编辑的预览 WebView + 只读源码视图
         val contentFrame = FrameLayout(this).apply { layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f) }
-        editScroll = ScrollView(this).apply {
+        previewView = MarkdownPreviewView(this).apply {
+            setBackgroundColor(p.background)
+            onOpenAttachment = { id -> openAttachmentById(id) }
+            onExternalLink = { url -> FileOpener.openUrl(this@EditorActivity, url) }
+            onSelection = { _, text ->
+                if (!sourceMode) showPreviewSelBar(text.isNotBlank())
+            }
+            onContentChange = { md -> handleContentChange(md) }
+            onEditAtomic = { kind, payload, uid -> handleEditAtomic(kind, payload, uid) }
+            onNotice = { msg -> toast(msg) }
+            onReady = {
+                pageReady = true
+                if (loadedMd != bodyText) {
+                    loadedMd = bodyText
+                    previewView.render(bodyText)
+                }
+                lastRenderedMd = bodyText
+                if (sourceMode) previewView.visibility = View.GONE
+            }
+        }
+        contentFrame.addView(previewView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+
+        sourceContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(p.surface)
+            visibility = View.GONE
+        }
+        val sourceHead = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(8), dp(10), dp(6))
+        }
+        sourceHead.addView(labelUi("自动识别的 Markdown 源码 · 只读", 11.5f, p.onSurfaceVariant).apply { maxLines = 1 }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        sourceHead.addView(Panels.smallButton(this, "复制源码", p) { copySource() })
+        sourceContainer.addView(sourceHead)
+        val sourceScroll = ScrollView(this).apply {
             isFillViewport = false
             clipToPadding = false
             overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
         }
-        val editColumn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        richBanner = labelUi("旧版富文本笔记 · 点此转换为 Markdown", 12f, p.onPrimaryContainer, true).apply {
-            gravity = Gravity.CENTER
-            setPadding(dp(12), dp(9), dp(12), dp(9))
-            background = roundedBg(p.primaryContainer, 12f)
-            visibility = View.GONE
-            setOnClickListener { convertRichToMarkdown() }
-        }
-        editColumn.addView(richBanner, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            leftMargin = dp(14); rightMargin = dp(14); bottomMargin = dp(4)
-        })
-
-        bodyField = AppCompatEditText(this).apply {
-            hint = "写点什么吧… 支持 Markdown"
-            textSize = 15f
+        sourceView = TextView(this).apply {
             typeface = Typeface.MONOSPACE
+            textSize = 13.5f
             setTextColor(p.onSurface)
-            setHintTextColor(p.onSurfaceVariant)
-            setBackground(null)
-            setLineSpacing(dp(3).toFloat(), 1f)
-            gravity = Gravity.TOP or Gravity.START
-            setPadding(dp(14), dp(8), dp(14), dp(12))
-            minHeight = dp(260)
+            setLineSpacing(dp(2).toFloat(), 1f)
+            setPadding(dp(14), dp(10), dp(14), dp(28))
+            setTextIsSelectable(true)
             includeFontPadding = false
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-            imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI
             setHorizontallyScrolling(false)
-            addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-                override fun afterTextChanged(s: Editable?) {
-                    if (restoring) return
-                    markDirty()
-                    scheduleTypingSnapshot()
-                }
-            })
-            setOnKeyListener { _, keyCode, event ->
-                if (event.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_ENTER) handleEnterKey() else false
-            }
         }
-        editColumn.addView(bodyField, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-
-        attachmentsBox = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(6), dp(14), dp(28))
-        }
-        editColumn.addView(attachmentsBox, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        editScroll.addView(editColumn, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
-        contentFrame.addView(editScroll, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-
-        previewView = MarkdownPreviewView(this).apply {
-            visibility = View.GONE
-            onOpenAttachment = { id -> openAttachmentById(id) }
-            onExternalLink = { url -> FileOpener.openUrl(this@EditorActivity, url) }
-            onUpdateTable = { index, tableMd -> handlePreviewTableUpdate(index, tableMd) }
-            onSelection = { line, text ->
-                selLine = line
-                selText = text
-                if (::previewSelBar.isInitialized) {
-                    showPreviewSelBar(previewMode && line >= 0 && text.isNotBlank())
-                }
-            }
-        }
-        contentFrame.addView(previewView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        sourceScroll.addView(sourceView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
+        sourceContainer.addView(sourceScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        contentFrame.addView(sourceContainer, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         column.addView(contentFrame)
 
-        // 编辑模式：选中文字时显示的提示条
-        selHint = labelUi("", 11.5f, p.onPrimaryContainer, true).apply {
-            gravity = Gravity.CENTER
-            setPadding(dp(10), dp(6), dp(10), dp(6))
-            background = roundedBg(p.primaryContainer, 10f)
-            visibility = View.GONE
-        }
-        column.addView(selHint, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            leftMargin = dp(10); rightMargin = dp(10); topMargin = dp(4)
-        })
-
-        // 查看模式：选中文字后出现的格式条（标题 / 正文 / 加粗 / 斜体 / 删除线），改完回写 Markdown
+        // 预览内选中文字后浮现的格式条
         previewSelBar = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             clipToPadding = false
@@ -332,17 +319,21 @@ class EditorActivity : PinkBaseActivity() {
             visibility = View.GONE
         }
         val selRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        for ((label, act) in listOf(
-            "H1 标题" to "h1", "H2 副标题" to "h2", "H3 小标题" to "h3", "正文" to "p",
-            "加粗" to "bold", "斜体" to "italic", "删除线" to "strike",
+        for ((label, kind, arg) in listOf(
+            Triple("H1 标题", "heading", "1"), Triple("H2 副标题", "heading", "2"), Triple("H3 小标题", "heading", "3"),
+            Triple("正文", "heading", "0"), Triple("加粗", "inline", "bold"), Triple("斜体", "inline", "italic"),
+            Triple("删除线", "inline", "strike"), Triple("行内代码", "inline", "code"),
         )) {
-            val b = Panels.smallButton(this, label, p, primary = (act == "bold" || act == "h1")) { applyPreviewFormat(act) }
+            val b = Panels.smallButton(this, label, p, primary = (arg == "bold" || arg == "1")) {
+                showPreviewSelBar(false)
+                runCommand(kind, arg)
+            }
             selRow.addView(b, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) })
         }
         previewSelBar.addView(selRow)
         column.addView(previewSelBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
-        // 编辑工具栏区域：左侧固定「隐藏/展开工具」按钮，右侧横向滚动工具条
+        // 统一编辑工具条：左侧固定「隐藏/展开工具」按钮，右侧横向滚动
         buildToolbar(p)
         toolbarArea = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -351,38 +342,10 @@ class EditorActivity : PinkBaseActivity() {
             setBackgroundColor(p.surface)
         }
         toolbarToggle = Panels.smallButton(this, "隐藏工具 ▾", p) { toggleToolbar() }
-        toolbarArea.addView(toolbarToggle, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            marginEnd = dp(6)
-        })
+        toolbarArea.addView(toolbarToggle, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) })
         toolbarArea.addView(toolbarHost, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         column.addView(toolbarArea)
-        buildPreviewBar(p)
-        column.addView(previewBar)
         updateSegments(p)
-    }
-
-    /** 查看（预览）模式下的快捷栏：可直接添加表格 / 公式 / 代码块；表格本身可点单元格编辑。 */
-    private fun buildPreviewBar(p: Palette) {
-        previewBar = HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            clipToPadding = false
-            setPadding(dp(10), dp(4), dp(10), dp(6))
-            setBackgroundColor(p.surface)
-            visibility = View.GONE
-        }
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val addTable = Panels.smallButton(this, "＋ 添加表格", p, primary = true) { addTableFromPreview() }
-        val addFormula = Panels.smallButton(this, "＋ 公式", p) {
-            FormulaEditSheet.show(this) { md -> appendBlockAtEnd(md) }
-        }
-        val addCode = Panels.smallButton(this, "＋ 代码块", p) {
-            CodeBlockEditSheet.show(this, null) { md -> appendBlockAtEnd(md) }
-        }
-        row.addView(addTable, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) })
-        row.addView(addFormula, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) })
-        row.addView(addCode, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) })
-        row.addView(labelUi("表格可直接点单元格编辑 · 上方按钮加减行列", 11f, p.onSurfaceVariant))
-        previewBar.addView(row)
     }
 
     private fun segmentedLabel(text: String, onClick: () -> Unit): TextView =
@@ -401,10 +364,10 @@ class EditorActivity : PinkBaseActivity() {
         }
 
     private fun updateSegments(p: Palette) {
-        editChip.background = if (!previewMode) roundedBg(p.primary, 12f, p.primary, 1) else roundedBg(p.surface, 12f, p.outline, 1)
-        editChip.setTextColor(if (!previewMode) p.onPrimary else p.onSurfaceVariant)
-        previewChip.background = if (previewMode) roundedBg(p.primary, 12f, p.primary, 1) else roundedBg(p.surface, 12f, p.outline, 1)
-        previewChip.setTextColor(if (previewMode) p.onPrimary else p.onSurfaceVariant)
+        previewChip.background = if (!sourceMode) roundedBg(p.primary, 12f, p.primary, 1) else roundedBg(p.surface, 12f, p.outline, 1)
+        previewChip.setTextColor(if (!sourceMode) p.onPrimary else p.onSurfaceVariant)
+        sourceChip.background = if (sourceMode) roundedBg(p.primary, 12f, p.primary, 1) else roundedBg(p.surface, 12f, p.outline, 1)
+        sourceChip.setTextColor(if (sourceMode) p.onPrimary else p.onSurfaceVariant)
     }
 
     private fun buildToolbar(p: Palette) {
@@ -412,16 +375,16 @@ class EditorActivity : PinkBaseActivity() {
             isHorizontalScrollBarEnabled = false
             clipToPadding = false
             setPadding(0, 0, dp(8), 0)
-            setBackgroundColor(Color.TRANSPARENT)
+            setBackgroundColor(android.graphics.Color.TRANSPARENT)
         }
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        // 按功能分组，组间用细分隔线，顺序固定：标题 → 字形 → 段落 → 块级插入 → 媒体 → 历史
+        // 固定顺序六组：标题 → 字形 → 段落 → 块级 → 媒体 → 历史，全部直接作用于预览当前块 / 选区
         val groups: List<List<Pair<String, () -> Unit>>> = listOf(
-            listOf("H1 标题" to { heading(1) }, "H2 副标题" to { heading(2) }, "H3 小标题" to { heading(3) }),
-            listOf("加粗" to { wrapSelection("bold") }, "斜体" to { wrapSelection("italic") }, "删除线" to { wrapSelection("strike") }, "行内代码" to { wrapSelection("code") }),
-            listOf("引用" to { toggleLinePrefix("> ") }, "无序列表" to { toggleLinePrefix("- ") }, "有序列表" to { toggleLinePrefix("1. ") }, "任务列表" to { toggleLinePrefix("- [ ] ") }),
-            listOf("代码块" to { openCodeSheet() }, "表格" to { openTableSheet() }, "公式" to { FormulaEditSheet.show(this) { md -> insertBlock(md) } }, "分割线" to { insertBlock("---") }),
-            listOf("链接" to { insertLink() }, "图片" to { pickImage.launch("image/*") }, "附件" to { openAttachments.launch(arrayOf("*/*")) }, "表情贴纸" to { openInsertPanel() }),
+            listOf("H1 标题" to { runCommand("heading", "1") }, "H2 副标题" to { runCommand("heading", "2") }, "H3 小标题" to { runCommand("heading", "3") }, "正文" to { runCommand("heading", "0") }),
+            listOf("加粗" to { runCommand("inline", "bold") }, "斜体" to { runCommand("inline", "italic") }, "删除线" to { runCommand("inline", "strike") }, "行内代码" to { runCommand("inline", "code") }),
+            listOf("引用" to { runCommand("block", "quote") }, "无序列表" to { runCommand("block", "ul") }, "有序列表" to { runCommand("block", "ol") }, "任务列表" to { runCommand("block", "task") }, "分割线" to { runCommand("block", "hr") }),
+            listOf("代码块" to { openCodeSheetForInsert() }, "表格" to { openTableSheetForInsert() }, "公式" to { openFormulaSheetForInsert() }),
+            listOf("链接" to { promptLink() }, "图片" to { pickImage.launch("image/*") }, "附件" to { openAttachments.launch(arrayOf("*/*")) }, "表情贴纸" to { openInsertPanel() }),
             listOf("撤销" to { undo() }, "重做" to { redo() }),
         )
         groups.forEachIndexed { gi, group ->
@@ -433,17 +396,15 @@ class EditorActivity : PinkBaseActivity() {
             }
             for ((label, action) in group) {
                 val b = Panels.smallButton(this, label, p) { action() }
-                row.addView(b, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                    marginEnd = dp(6)
-                })
+                row.addView(b, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) })
             }
         }
         toolbarHost.addView(row)
     }
 
-    /** 收起 / 展开编辑工具栏，让出更多书写空间（带动画与文字提示）。 */
+    /** 收起 / 展开工具条，让出更多书写空间（带动画）。 */
     private fun toggleToolbar() {
-        if (previewMode || !::toolbarHost.isInitialized) return
+        if (sourceMode || !::toolbarHost.isInitialized) return
         toolbarCollapsed = !toolbarCollapsed
         toolbarToggle.text = if (toolbarCollapsed) "展开工具 ▸" else "隐藏工具 ▾"
         toolbarHost.animate().cancel()
@@ -464,269 +425,254 @@ class EditorActivity : PinkBaseActivity() {
 
     private fun populate() {
         restoring = true
+        val wasRich = current.format == Note.FORMAT_RICH
+        bodyText = if (wasRich) MarkdownActions.fromRichNote(current.copy(body = current.body)) else current.body
+        if (wasRich) {
+            // 旧版富文本笔记在打开时自动转换并保存为 Markdown，后续直接所见即所得编辑
+            current = current.copy(format = Note.FORMAT_MD, body = bodyText, boldRanges = emptyList(), alignments = emptyMap())
+        }
+        attachments.clear()
+        attachments.addAll(current.attachments)
         titleField.setText(current.title)
-        bodyField.setText(current.body)
         restoring = false
-        richBanner.visibility = if (current.format == Note.FORMAT_RICH) View.VISIBLE else View.GONE
-        installMarkdownHighlight()
-        refreshAttachments()
         lastSavedAt = if (current.updatedAt > 0) current.updatedAt else 0L
-        dirty = false
+        dirty = wasRich
+        updateTitleHint()
         updateStatus()
+        updateSourceIfVisible()
+        pageReady = false
+        loadedMd = bodyText
+        lastRenderedMd = bodyText
+        previewView.loadDocument(buildHtml())
+        if (wasRich) scheduleAutoSave()
     }
 
-    private fun installMarkdownHighlight() {
-        runCatching {
-            val markwon = Markwon.create(this)
-            val editor = MarkwonEditor.create(markwon)
-            bodyField.addTextChangedListener(MarkwonEditorTextWatcher.withProcess(editor))
+    // ------------------------------------------------------------ title logic
+
+    private fun currentTitle(): String {
+        val t = titleField.text?.toString().orEmpty().trim()
+        if (t.isNotEmpty()) return t
+        return MarkdownActions.autoTitle(bodyText).ifBlank { "未命名笔记" }
+    }
+
+    private fun updateTitleHint() {
+        if (!::titleField.isInitialized) return
+        // 固定单行提示，避免自动识别文案过长把标题输入框撑成两行导致布局跳动
+        titleField.hint = "标题（可留空）"
+    }
+
+    /** 标题栏为空时：正文出现 H1 就自动回填标题栏（只回填一次，已有标题/用户手填标题不会覆盖）。 */
+    private fun maybeAutoFillTitle() {
+        if (restoring) return
+        val cur = titleField.text?.toString().orEmpty().trim()
+        if (cur.isEmpty()) {
+            val h1 = MarkdownActions.firstHeading(bodyText, 1)
+            if (!h1.isNullOrBlank()) {
+                restoring = true
+                titleField.setText(h1)
+                titleField.setSelection(h1.length)
+                restoring = false
+                dirty = true
+            }
         }
+        updateTitleHint()
     }
 
-    // ------------------------------------------------------------ text helpers
+    // ------------------------------------------------------------ command bridge
 
-    private fun textNow(): String = bodyField.text?.toString().orEmpty()
-
-    private fun cursorPos(): Int {
-        val s = bodyField.selectionStart
-        return if (s < 0) textNow().length else s.coerceIn(0, textNow().length)
-    }
-
-    private fun selection(): Pair<Int, Int> {
-        val len = textNow().length
-        val a = bodyField.selectionStart.coerceIn(0, len)
-        val b = bodyField.selectionEnd.coerceIn(0, len)
-        return if (a <= b) a to b else b to a
-    }
-
-    private fun applyOp(op: MarkdownActions.EditOp) {
-        val cur = textNow()
-        pushUndo(Snapshot(cur, cursorPos(), cursorPos()))
-        restoring = true
-        bodyField.setText(op.text)
-        val len = op.text.length
-        val a = op.selStart.coerceIn(0, len)
-        val b = op.selEnd.coerceIn(0, len)
-        bodyField.setSelection(a, b)
-        restoring = false
-        markDirty()
-        updateStatus()
-    }
-
-    private fun insertTextAtCursor(s: String) {
-        val cur = textNow()
-        val (a, b) = selection()
-        applyOp(MarkdownActions.replaceRange(cur, a, b, s))
-    }
-
-    private fun insertBlock(md: String) {
-        val cur = textNow()
-        val (a, b) = selection()
-        val before = cur.substring(0, a)
-        val after = cur.substring(b)
-        // 块级内容前后必须留出空行：否则紧跟的公式/文字会被 GFM 解析成表格的下一行
-        val prefix = when {
-            before.isEmpty() -> ""
-            before.endsWith("\n\n") || before.endsWith("\r\n\r\n") -> ""
-            before.endsWith("\n") -> "\n"
-            else -> "\n\n"
+    private fun runCommand(action: String, arg: String = "") {
+        commitUndoBurst()
+        pushUndo(bodyText)
+        if (!pageReady) {
+            toast("编辑器正在加载，请稍候")
+            return
         }
-        val suffix = when {
-            after.isEmpty() -> "\n"
-            after.startsWith("\n\n") -> ""
-            after.startsWith("\n") -> "\n"
-            else -> "\n\n"
-        }
-        val insert = prefix + md + suffix
-        val newText = before + insert + after
-        val pos = a + insert.length
-        applyOp(MarkdownActions.EditOp(newText, pos, pos))
+        previewView.execCommand(action, arg)
     }
 
-    private fun heading(level: Int) {
-        val cur = textNow()
-        val (a, b) = selection()
-        applyOp(MarkdownActions.toggleHeading(cur, a, b, level))
-    }
-
-    private fun wrapSelection(kind: String) {
-        val cur = textNow()
-        val (a, b) = selection()
-        val op = when (kind) {
-            "bold" -> MarkdownActions.wrapBold(cur, a, b)
-            "italic" -> MarkdownActions.wrapItalic(cur, a, b)
-            "strike" -> MarkdownActions.wrapStrike(cur, a, b)
-            else -> MarkdownActions.wrapInlineCode(cur, a, b)
-        }
-        applyOp(op)
-    }
-
-    private fun toggleLinePrefix(prefix: String) {
-        val cur = textNow()
-        val pos = cursorPos()
-        val st = MarkdownActions.lineStart(cur, pos)
-        val en = MarkdownActions.lineEnd(cur, pos)
-        val line = cur.substring(st, en)
-        val op = if (line.startsWith(prefix)) {
-            val newText = cur.substring(0, st) + line.substring(prefix.length) + cur.substring(en)
-            val np = (pos - prefix.length).coerceAtLeast(st)
-            MarkdownActions.EditOp(newText, np, np)
+    private fun insertMarkdownAtCaret(md: String, inline: Boolean) {
+        commitUndoBurst()
+        pushUndo(bodyText)
+        if (pageReady) {
+            previewView.insertMarkdown(md, inline)
         } else {
-            val newText = cur.substring(0, st) + prefix + line + cur.substring(en)
-            val np = pos + prefix.length
-            MarkdownActions.EditOp(newText, np, np)
-        }
-        applyOp(op)
-    }
-
-    private fun insertLink() {
-        val cur = textNow()
-        val (a, b) = selection()
-        val label = if (b > a) cur.substring(a, b) else "链接文字"
-        val url = "https://"
-        val inserted = "[$label]($url)"
-        val newText = cur.substring(0, a) + inserted + cur.substring(b)
-        val urlStart = a + 1 + label.length + 2
-        applyOp(MarkdownActions.EditOp(newText, urlStart, urlStart + url.length))
-    }
-
-    private fun openCodeSheet() {
-        val cur = textNow()
-        val fence = MarkdownActions.findCodeFenceAt(cur, cursorPos())
-        val posAtOpen = cursorPos()
-        CodeBlockEditSheet.show(this, fence) { replacement ->
-            val nowText = textNow()
-            val f = MarkdownActions.findCodeFenceAt(nowText, posAtOpen)
-            if (f != null) {
-                applyOp(MarkdownActions.replaceRange(nowText, f.fullStart, f.fullEnd, replacement))
-            } else {
-                insertBlock(replacement)
+            val newMd = when {
+                inline && bodyText.isBlank() -> "$md\n"
+                inline -> bodyText.trimEnd() + " $md\n"
+                bodyText.isBlank() -> "$md\n"
+                else -> bodyText.trimEnd() + "\n\n" + md + "\n"
             }
+            applyBody(newMd, rerender = false)
         }
     }
 
-    /** 工具栏「表格」：光标在已有 GFM 表格内 → 回填编辑并替换；否则插入新表。 */
-    private fun openTableSheet() {
-        val pos = cursorPos()
-        val existing = MarkdownActions.findTableAt(textNow(), pos)
-        TableEditSheet.show(this, existing) { md ->
-            val now = textNow()
-            if (existing != null) {
-                val t = MarkdownActions.findTableAt(now, pos) ?: existing
-                val updated = MarkdownActions.replaceTableRange(now, t, md)
-                val cursor = (t.fullStart + md.length).coerceIn(0, updated.length)
-                applyOp(MarkdownActions.EditOp(updated, cursor, cursor))
-                toast("已更新表格")
-            } else {
-                insertBlock(md)
-            }
-        }
-    }
-
-    private fun addTableFromPreview() {
-        TableEditSheet.show(this) { md -> appendBlockAtEnd(md) }
-    }
-
-    /** 把块级 Markdown（表格 / 公式 / 代码块）追加到正文末尾；预览模式下即时重新渲染。 */
-    private fun appendBlockAtEnd(md: String) {
-        val cur = textNow()
-        val newText = if (cur.isBlank()) "$md\n" else cur.trimEnd() + "\n\n" + md + "\n"
-        val pos = newText.length
-        applyOp(MarkdownActions.EditOp(newText, pos, pos))
-        saveSilently()
-        if (previewMode) previewView.render(markdownForRender())
-    }
-
-    /**
-     * 查看模式下表格被编辑：按序号把新的 GFM 表格回写到 Markdown 源（不重新加载 WebView，避免打断输入）。
-     */
-    private fun handlePreviewTableUpdate(index: Int, tableMd: String) {
-        val cur = textNow()
-        val updated = MarkdownActions.replaceNthTable(cur, index, tableMd) ?: return
-        if (updated == cur) return
-        val (a, b) = selection()
-        pushUndo(Snapshot(cur, a, b))
-        restoring = true
-        bodyField.setText(updated)
-        restoring = false
-        markDirty()
+    private fun handleContentChange(md: String) {
+        if (restoring || sourceMode) return
+        if (md == bodyText) return
+        scheduleUndoBurst(bodyText)
+        bodyText = md
+        lastRenderedMd = md
+        dirty = true
         updateStatus()
+        updateSourceIfVisible()
+        maybeAutoFillTitle()
+        scheduleAutoSave()
+    }
+
+    private fun scheduleAutoSave() {
+        handler.removeCallbacks(autoSave)
+        if (settings().autoSave) handler.postDelayed(autoSave, 1000)
+    }
+
+    private fun applyBody(newMd: String, rerender: Boolean) {
+        bodyText = newMd
+        dirty = true
+        updateStatus()
+        updateSourceIfVisible()
+        maybeAutoFillTitle()
+        if (rerender && pageReady) {
+            lastRenderedMd = newMd
+            previewView.render(newMd)
+        } else {
+            lastRenderedMd = newMd
+        }
+        scheduleAutoSave()
+    }
+
+    private fun handleEditAtomic(kind: String, payload: String, uid: String) {
+        if (uid.isBlank()) return
+        if (kind == "code") {
+            val idx = payload.indexOf('\n')
+            val lang = if (idx >= 0) payload.substring(0, idx) else ""
+            val code = if (idx >= 0) payload.substring(idx + 1) else ""
+            CodeBlockEditSheet.show(this, MarkdownActions.CodeFence(lang, code, 0, 0)) { md -> replaceAtomic(uid, md) }
+        } else if (kind == "math") {
+            FormulaEditSheet.show(this, initialTex = payload.trim(), initialBlock = true, editing = true) { md -> replaceAtomic(uid, md) }
+        }
+    }
+
+    private fun replaceAtomic(uid: String, md: String) {
+        commitUndoBurst()
+        pushUndo(bodyText)
+        if (pageReady) previewView.replaceBlock(uid, md) else toast("编辑器正在加载，请稍候")
+    }
+
+    // ------------------------------------------------------------ toolbar sheets / link / insert
+
+    private fun openCodeSheetForInsert() {
+        CodeBlockEditSheet.show(this, null) { md -> insertMarkdownAtCaret(md, inline = false) }
+    }
+
+    private fun openTableSheetForInsert() {
+        TableEditSheet.show(this) { md -> insertMarkdownAtCaret(md, inline = false) }
+    }
+
+    private fun openFormulaSheetForInsert() {
+        FormulaEditSheet.show(this) { md -> insertMarkdownAtCaret(md, inline = !md.startsWith("$$\n")) }
+    }
+
+    private fun promptLink() {
+        WeilianDialogs.prompt(this, "插入链接", "链接地址（https://… / mailto:…）", "https://") { input ->
+            val url = input.trim()
+            if (url.isEmpty()) {
+                toast("链接地址不能为空")
+            } else if (!url.startsWith("https://") && !url.startsWith("http://") && !url.startsWith("mailto:")) {
+                toast("链接需要以 https://、http:// 或 mailto: 开头")
+            } else {
+                runCommand("link", url)
+            }
+        }
     }
 
     private fun openInsertPanel() {
         InsertPanel.show(
             this,
-            onText = { insertTextAtCursor(it) },
+            onText = { runCommand("insertText", it) },
             onSticker = { key, name ->
-                insertTextAtCursor(MarkdownActions.stickerMarkdown(key, name))
+                insertMarkdownAtCaret(MarkdownActions.stickerMarkdown(key, name), inline = true)
             },
             onImportSticker = { pickSticker.launch("image/*") },
         )
     }
 
-    // ------------------------------------------------------------ undo / redo / snapshots
+    // ------------------------------------------------------------ undo / redo
 
-    private fun pushUndo(snap: Snapshot) {
-        val last = undoStack.peekLast()
-        if (last != null && last.text == snap.text) return
-        undoStack.addLast(snap)
+    private fun scheduleUndoBurst(prev: String) {
+        if (!undoBurstOpen) {
+            pendingUndoText = prev
+            undoBurstOpen = true
+        }
+        handler.removeCallbacks(undoCommit)
+        handler.postDelayed(undoCommit, 600)
+    }
+
+    private fun commitUndoBurst() {
+        handler.removeCallbacks(undoCommit)
+        if (undoBurstOpen) {
+            undoBurstOpen = false
+            val t = pendingUndoText
+            pendingUndoText = null
+            if (t != null && t != bodyText) pushUndo(t)
+        }
+    }
+
+    private fun pushUndo(text: String) {
+        if (undoStack.peekLast() == text) return
+        undoStack.addLast(text)
         if (undoStack.size > 80) undoStack.removeFirst()
         redoStack.clear()
     }
 
-    private fun scheduleTypingSnapshot() {
-        typingSnapshot?.let { handler.removeCallbacks(it) }
-        val r = Runnable {
-            val cur = textNow()
-            val (a, b) = selection()
-            pushUndo(Snapshot(cur, a, b))
-        }
-        typingSnapshot = r
-        handler.postDelayed(r, 450)
-    }
-
-    private fun restoreSnapshot(snap: Snapshot) {
-        restoring = true
-        bodyField.setText(snap.text)
-        val len = snap.text.length
-        bodyField.setSelection(snap.start.coerceIn(0, len), snap.end.coerceIn(0, len))
-        restoring = false
-        markDirty()
-        updateStatus()
-    }
-
     private fun undo() {
-        val prev = undoStack.pollLast()
+        commitUndoBurst()
+        var prev = undoStack.pollLast()
+        while (prev != null && prev == bodyText) prev = undoStack.pollLast()
         if (prev == null) {
             toast("没有可撤销的操作")
             return
         }
-        redoStack.addLast(Snapshot(textNow(), selection().first, selection().second))
-        restoreSnapshot(prev)
+        redoStack.addLast(bodyText)
+        bodyText = prev
+        dirty = true
+        updateStatus()
+        updateTitleHint()
+        maybeAutoFillTitle()
+        showPreviewSelBar(false)
+        lastRenderedMd = bodyText
+        if (pageReady) previewView.render(bodyText) else loadedMd = ""
+        scheduleAutoSave()
     }
 
     private fun redo() {
-        val next = redoStack.pollLast()
+        commitUndoBurst()
+        var next = redoStack.pollLast()
+        while (next != null && next == bodyText) next = redoStack.pollLast()
         if (next == null) {
             toast("没有可重做的操作")
             return
         }
-        undoStack.addLast(Snapshot(textNow(), selection().first, selection().second))
-        restoreSnapshot(next)
+        undoStack.addLast(bodyText)
+        bodyText = next
+        dirty = true
+        updateStatus()
+        updateTitleHint()
+        maybeAutoFillTitle()
+        showPreviewSelBar(false)
+        lastRenderedMd = bodyText
+        if (pageReady) previewView.render(bodyText) else loadedMd = ""
+        scheduleAutoSave()
     }
 
-    // ------------------------------------------------------------ save
+    // ------------------------------------------------------------ save / badge / status
 
     private fun markDirty() {
         dirty = true
         updateStatus()
-        handler.removeCallbacks(autoSave)
-        if (settings().autoSave) handler.postDelayed(autoSave, 1000)
+        scheduleAutoSave()
     }
 
     private fun updateStatus() {
-        val body = textNow()
-        val words = MarkdownActions.wordCount(body)
+        val words = MarkdownActions.wordCount(bodyText)
         statusLabel.text = when {
             dirty -> "未保存 · $words 字"
             lastSavedAt > 0 -> "已保存 ${Formats.timeHm(lastSavedAt)}"
@@ -739,7 +685,7 @@ class EditorActivity : PinkBaseActivity() {
 
     private fun saveSilently(auto: Boolean = false): Boolean {
         val title = titleField.text?.toString().orEmpty().trim()
-        val body = textNow()
+        val body = bodyText
         val atts = attachments.toList()
         val hasContent = title.isNotEmpty() || body.isNotEmpty() || atts.isNotEmpty()
         if (noteId == null && !hasContent) {
@@ -769,6 +715,7 @@ class EditorActivity : PinkBaseActivity() {
     }
 
     private fun manualSave() {
+        commitUndoBurst()
         val ok = saveSilently()
         if (ok) {
             showSaveBadge("已保存 ${Formats.timeHm(lastSavedAt)}", subtle = false)
@@ -804,107 +751,121 @@ class EditorActivity : PinkBaseActivity() {
         handler.postDelayed(hide, if (subtle) 1400 else 1700)
     }
 
-    // ------------------------------------------------------------ preview / pdf
+    // ------------------------------------------------------------ source view
 
-    private fun markdownForRender(): String {
-        val body = textNow()
-        return if (current.format == Note.FORMAT_RICH) {
-            MarkdownActions.fromRichNote(current.copy(body = body, boldRanges = current.boldRanges, alignments = current.alignments))
-        } else body
+    private fun updateSourceView() {
+        if (!::sourceView.isInitialized) return
+        if (bodyText.isBlank()) {
+            sourceView.text = "（还没有内容，切回预览开始书写吧…）"
+            return
+        }
+        // 原样显示自动生成的 Markdown 源码（不经过 Markdown 渲染，保留 #、**、```、$ 等全部字符），仅做行级着色
+        val p = palette()
+        val src = bodyText
+        val sp = SpannableString(src)
+        var pos = 0
+        for (line in src.split("\n")) {
+            val t = line.trimStart()
+            val color = when {
+                t.startsWith("#") -> p.primary
+                t.startsWith("```") || t.startsWith("~~~") || t.startsWith("$$") || t.startsWith("|") -> p.secondary
+                t.startsWith(">") || t.startsWith("- ") || t.startsWith("* ") || t.startsWith("+ ") -> p.onSurfaceVariant
+                else -> p.onSurface
+            }
+            val end = (pos + line.length).coerceAtMost(src.length)
+            if (color != p.onSurface && end > pos) {
+                sp.setSpan(ForegroundColorSpan(color), pos, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            pos += line.length + 1
+        }
+        sourceView.text = sp
+        sourceView.setTextIsSelectable(true)
     }
+
+    private fun updateSourceIfVisible() {
+        if (sourceMode) updateSourceView()
+    }
+
+    private fun copySource() {
+        runCatching {
+            val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText("Markdown 源码", bodyText))
+            toast("已复制 Markdown 源码")
+        }.onFailure { toast("复制失败") }
+    }
+
+    private fun setSourceMode(on: Boolean) {
+        if (sourceMode == on) return
+        sourceMode = on
+        val p = palette()
+        showPreviewSelBar(false)
+        if (on) {
+            hideKeyboard()
+            updateSourceView()
+            previewView.visibility = View.GONE
+            sourceContainer.visibility = View.VISIBLE
+            toolbarArea.visibility = View.GONE
+        } else {
+            sourceContainer.visibility = View.GONE
+            previewView.visibility = View.VISIBLE
+            toolbarArea.visibility = View.VISIBLE
+            toolbarHost.animate().cancel()
+            toolbarHost.visibility = if (toolbarCollapsed) View.GONE else View.VISIBLE
+            toolbarHost.alpha = 1f
+            toolbarHost.translationY = 0f
+            if (pageReady && lastRenderedMd != bodyText) {
+                lastRenderedMd = bodyText
+                previewView.render(bodyText)
+            }
+        }
+        updateSegments(p)
+    }
+
+    private fun hideKeyboard() {
+        runCatching {
+            val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
+            val token = if (::previewView.isInitialized) previewView.windowToken else titleField.windowToken
+            imm.hideSoftInputFromWindow(token, 0)
+        }
+    }
+
+    // ------------------------------------------------------------ html for preview / pdf
 
     private fun metaForHtml(): List<PreviewHtml.HeaderMeta> {
         val book = repo().book()
         val list = mutableListOf<PreviewHtml.HeaderMeta>()
         list.add(PreviewHtml.HeaderMeta(book.folderName(folderId)))
-        list.add(PreviewHtml.HeaderMeta(if (current.format == Note.FORMAT_RICH) "富文本" else "Markdown", true))
+        list.add(PreviewHtml.HeaderMeta("Markdown", true))
         list.add(PreviewHtml.HeaderMeta(Formats.dateTime(if (current.updatedAt > 0) current.updatedAt else System.currentTimeMillis())))
         if (attachments.isNotEmpty()) list.add(PreviewHtml.HeaderMeta("附件 ${attachments.size}"))
         return list
     }
 
     private fun buildHtml(mode: String = "app"): String {
-        val title = titleField.text?.toString().orEmpty().trim()
-        val displayTitle = if (title.isNotEmpty()) title else if (textNow().isNotBlank()) MarkdownActions.plainFirstLine(textNow()).ifBlank { "未命名笔记" } else "未命名笔记"
+        val editable = mode == "app"
+        // 笔记页标题独立显示在顶部输入框里，预览头部不再重复渲染标题；PDF / 打印保留标题
+        val headerTitle = if (editable) "" else currentTitle()
         return PreviewHtml.document(
-            palette(), settings().fontScale, displayTitle, markdownForRender(), attachments.toList(), metaForHtml(), mode,
+            palette(), settings().fontScale, headerTitle, bodyText, attachments.toList(), metaForHtml(), mode, editable,
         )
     }
 
-    private fun setPreview(on: Boolean) {
-        if (previewMode == on) return
-        previewMode = on
-        val p = palette()
-        selLine = -1
-        selText = ""
-        showPreviewSelBar(false)
-        selHint.visibility = View.GONE
-        editScroll.visibility = if (on) View.GONE else View.VISIBLE
-        toolbarArea.visibility = if (on) View.GONE else View.VISIBLE
-        previewBar.visibility = if (on) View.VISIBLE else View.GONE
-        previewView.visibility = if (on) View.VISIBLE else View.GONE
-        if (!on) {
-            toolbarHost.animate().cancel()
-            toolbarHost.visibility = if (toolbarCollapsed) View.GONE else View.VISIBLE
-            toolbarHost.alpha = 1f
-            toolbarHost.translationY = 0f
-        }
-        updateSegments(p)
-        if (on) {
-            if (dirty) saveSilently()
-            previewView.loadDocument(buildHtml())
-        }
-    }
-
     private fun exportPdfNow() {
+        commitUndoBurst()
         if (dirty) saveSilently()
-        pendingPdfTitle = current.displayTitle()
-        createPdf.launch(MarkdownExporter.fileName(current.displayTitle(), "pdf"))
+        pendingPdfTitle = currentTitle()
+        createPdf.launch(MarkdownExporter.fileName(currentTitle(), "pdf"))
     }
 
-    // ------------------------------------------------------------ 查看模式：选中文字 → 标题 / 加粗 / 斜体 / 删除线
-
-    private val selPoll = object : Runnable {
-        override fun run() {
-            if (!previewMode && ::selHint.isInitialized) {
-                val (a, b) = selection()
-                val n = b - a
-                if (n > 0) {
-                    selHint.text = "已选中 $n 个字 · 点下方「H1 标题 / 加粗 / 斜体…」即可套用格式"
-                    if (selHint.visibility != View.VISIBLE) {
-                        selHint.visibility = View.VISIBLE
-                        selHint.alpha = 0f
-                        selHint.translationY = dp(8).toFloat()
-                        selHint.animate().alpha(1f).translationY(0f).setDuration(180).start()
-                    }
-                } else if (selHint.visibility == View.VISIBLE) {
-                    selHint.visibility = View.GONE
-                    selHint.alpha = 1f
-                }
-            }
-            handler.postDelayed(this, 350)
-        }
+    private fun exportMarkdownNow() {
+        commitUndoBurst()
+        if (dirty) saveSilently()
+        pendingMdExport = bodyText
+        createMd.launch(MarkdownExporter.fileName(currentTitle(), "md"))
     }
 
-    override fun onResume() {
-        super.onResume()
-        handler.removeCallbacks(selPoll)
-        handler.postDelayed(selPoll, 350)
-    }
+    // ------------------------------------------------------------ selection format bar
 
-    /** 一段源码块（段落）的结束行：从 start 起连续的非空、非块起始行。 */
-    private fun blockEndLine(lines: List<String>, start: Int): Int {
-        var end = start
-        while (end + 1 < lines.size) {
-            val next = lines[end + 1]
-            if (next.isBlank()) break
-            if (Regex("^\\s*(#{1,6}\\s|>|[-*+]\\s|\\d+\\.\\s|```|~~~|\\|)").containsMatchIn(next)) break
-            end++
-        }
-        return end
-    }
-
-    /** 查看模式选区格式条的淡入 / 滑出动画。 */
     private fun showPreviewSelBar(show: Boolean) {
         if (!::previewSelBar.isInitialized) return
         previewSelBar.animate().cancel()
@@ -923,56 +884,6 @@ class EditorActivity : PinkBaseActivity() {
                 previewSelBar.translationY = 0f
             }.start()
         }
-    }
-
-    /**
-     * 查看模式下对选中的文字套用格式：
-     * - 标题：把选区所在段落的源码行设为 H1/H2/H3 或正文（level 0）
-     * - 加粗/斜体/删除线：在源码中定位选中的纯文本并包裹标记
-     * 修改后立即保存并重新渲染预览。
-     */
-    private fun applyPreviewFormat(action: String) {
-        val cur = textNow()
-        val lines = cur.split("\n")
-        val line = selLine
-        if (line !in lines.indices) {
-            toast("请先选择一段文字")
-            return
-        }
-        val updated: String? = when (action) {
-            "h1" -> MarkdownActions.setHeadingAtLine(cur, line, 1)
-            "h2" -> MarkdownActions.setHeadingAtLine(cur, line, 2)
-            "h3" -> MarkdownActions.setHeadingAtLine(cur, line, 3)
-            "p" -> MarkdownActions.setHeadingAtLine(cur, line, 0)
-            "bold" -> MarkdownActions.wrapTextInLines(cur, line, blockEndLine(lines, line), selText, "**", "**")
-            "italic" -> MarkdownActions.wrapTextInLines(cur, line, blockEndLine(lines, line), selText, "*", "*")
-            "strike" -> MarkdownActions.wrapTextInLines(cur, line, blockEndLine(lines, line), selText, "~~", "~~")
-            else -> null
-        }
-        if (updated == null) {
-            toast("所选文字跨过了已有格式边界，已切到「编辑」模式，你可以直接手动调整")
-            setPreview(false)
-            return
-        }
-        val (a, b) = selection()
-        pushUndo(Snapshot(cur, a, b))
-        restoring = true
-        bodyField.setText(updated)
-        restoring = false
-        selLine = -1
-        selText = ""
-        showPreviewSelBar(false)
-        markDirty()
-        saveSilently()
-        previewView.render(markdownForRender())
-        toast("已套用格式")
-    }
-
-    private fun exportMarkdownNow() {
-        if (dirty) saveSilently()
-        val md = if (current.format == Note.FORMAT_RICH) MarkdownActions.fromRichNote(current.copy(body = textNow())) else textNow()
-        pendingMdExport = md
-        createMd.launch(MarkdownExporter.fileName(current.displayTitle(), "md"))
     }
 
     // ------------------------------------------------------------ attachments
@@ -996,11 +907,11 @@ class EditorActivity : PinkBaseActivity() {
         val p = palette()
         attachmentsBox.removeAllViews()
         val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        header.addView(labelUi("附件", 12.5f, p.onSurfaceVariant, true), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        header.addView(labelUi("附件（${attachments.size}）", 12.5f, p.onSurfaceVariant, true), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         header.addView(Panels.smallButton(this, "＋ 添加附件", p) { openAttachments.launch(arrayOf("*/*")) })
         attachmentsBox.addView(header)
         if (attachments.isEmpty()) {
-            attachmentsBox.addView(labelUi("支持任意类型文件，单个不超过 100MB；附件随笔记备份、可分享", 11.5f, p.onSurfaceVariant).apply {
+            attachmentsBox.addView(labelUi("支持任意类型文件，单个不超过 100MB；附件随笔记备份、可分享。点工具栏「附件」添加，或在附件卡片菜单里插入引用到正文。", 11.5f, p.onSurfaceVariant).apply {
                 setPadding(0, dp(8), 0, 0)
             })
             return
@@ -1034,14 +945,27 @@ class EditorActivity : PinkBaseActivity() {
                 setPadding(0, dp(2), 0, 0)
             })
             row.addView(texts, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            val more = iconUi(R.drawable.ic_more, 18, p.onSurfaceVariant).apply {
+            val moreBtn = labelUi("⋯", 18f, p.onSurfaceVariant, true).apply {
+                gravity = Gravity.CENTER
                 setPadding(dp(8), dp(8), dp(8), dp(8))
+                isFocusable = false
                 setOnClickListener { showAttachmentMenu(att) }
             }
-            row.addView(more, LinearLayout.LayoutParams(dp(36), dp(36)))
+            row.addView(moreBtn, LinearLayout.LayoutParams(dp(36), dp(36)))
             attachmentsBox.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = dp(8)
             })
+        }
+    }
+
+    private fun showAttachmentsPanel() {
+        Panels.show(this, "附件", "点卡片打开；点 ⋯ 可插入引用、重命名、分享或移除") { body, _ ->
+            attachmentsBox = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(2), dp(4), dp(2), dp(20))
+            }
+            body.addView(attachmentsBox, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            refreshAttachments()
         }
     }
 
@@ -1083,12 +1007,12 @@ class EditorActivity : PinkBaseActivity() {
                 FileOpener.openAttachment(this, repo(), att)
             }),
             WeilianDialogs.SheetItem(title = "插入附件引用到正文", subtitle = "[📎 ${att.name}](attachment:${att.id})", iconRes = R.drawable.ic_link, onClick = {
-                insertTextAtCursor(MarkdownActions.attachmentLink(att.name, att.id) + " ")
+                insertMarkdownAtCaret(MarkdownActions.attachmentLink(att.name, att.id) + " ", inline = true)
             }),
             WeilianDialogs.SheetItem(title = "重命名", subtitle = "只改显示名称，不改文件名", iconRes = R.drawable.ic_edit, onClick = {
                 WeilianDialogs.prompt(this, "重命名附件", "显示名称", att.name) { name ->
                     val index = attachments.indexOfFirst { it.id == att.id }
-                    if (index >= 0) {
+                    if (index >= 0 && name.trim().isNotEmpty()) {
                         attachments[index] = att.copy(name = name.trim())
                         markDirty()
                         refreshAttachments()
@@ -1147,7 +1071,7 @@ class EditorActivity : PinkBaseActivity() {
             return
         }
         bmp.recycle()
-        insertBlock(MarkdownActions.imageMarkdown(name, "图片"))
+        insertMarkdownAtCaret(MarkdownActions.imageMarkdown(name, "图片"), inline = true)
         toast("已插入图片")
     }
 
@@ -1162,46 +1086,18 @@ class EditorActivity : PinkBaseActivity() {
         if (name != null) toast("已导入贴纸，重新打开贴纸面板即可使用") else toast("贴纸保存失败")
     }
 
-    // ------------------------------------------------------------ enter key
-
-    private fun handleEnterKey(): Boolean {
-        return when (settings().enterKeyAction) {
-            1 -> {
-                hideKeyboard()
-                true
-            }
-            2 -> {
-                saveSilently()
-                toast("已保存")
-                finishWithSlide()
-                true
-            }
-            else -> false
-        }
-    }
-
-    private fun hideKeyboard() {
-        runCatching {
-            val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
-            imm.hideSoftInputFromWindow(bodyField.windowToken, 0)
-        }
-    }
-
     // ------------------------------------------------------------ more menu
 
     private fun showMoreMenu() {
         val items = mutableListOf(
+            WeilianDialogs.SheetItem(title = "附件管理（${attachments.size}）", subtitle = "查看、添加、插入引用或移除附件", iconRes = R.drawable.ic_folder, onClick = { showAttachmentsPanel() }),
             WeilianDialogs.SheetItem(title = "选择文件夹", subtitle = "当前：${repo().book().folderName(folderId)}", iconRes = R.drawable.ic_folder, onClick = { chooseFolder() }),
-            WeilianDialogs.SheetItem(title = "回车键行为", subtitle = Settings.ENTER_NAMES[settings().enterKeyAction.coerceIn(0, 2)], iconRes = R.drawable.ic_edit, onClick = { chooseEnterKey() }),
             WeilianDialogs.SheetItem(title = "字数统计", subtitle = "字数（不含空白）· 行数 · 图片 · 附件", iconRes = R.drawable.ic_note, onClick = { showStats() }),
-            WeilianDialogs.SheetItem(title = "导出 Markdown", subtitle = ".md 文件（原文）", iconRes = R.drawable.ic_export, onClick = { exportMarkdownNow() }),
-            WeilianDialogs.SheetItem(title = "导出 PDF", subtitle = "系统打印 → 保存为 PDF", iconRes = R.drawable.ic_export, onClick = { exportPdfNow() }),
+            WeilianDialogs.SheetItem(title = "导出 Markdown", subtitle = ".md 文件（最新源码）", iconRes = R.drawable.ic_export, onClick = { exportMarkdownNow() }),
+            WeilianDialogs.SheetItem(title = "导出 PDF", subtitle = "A4 分页 · 浅色微涟打印样式", iconRes = R.drawable.ic_export, onClick = { exportPdfNow() }),
         )
-        if (current.format == Note.FORMAT_RICH) {
-            items.add(WeilianDialogs.SheetItem(title = "转换为 Markdown", subtitle = "粗体区间 → **标记**（会先保存原稿）", iconRes = R.drawable.ic_code, onClick = { convertRichToMarkdown() }))
-        }
         items.add(WeilianDialogs.SheetItem(title = "移到回收站", subtitle = "30 天内可以恢复", iconRes = R.drawable.ic_trash, danger = true, onClick = { confirmTrash() }))
-        WeilianDialogs.showSheet(this, "更多", current.displayTitle(), items)
+        WeilianDialogs.showSheet(this, "更多", currentTitle(), items)
     }
 
     private fun chooseFolder() {
@@ -1225,49 +1121,20 @@ class EditorActivity : PinkBaseActivity() {
         WeilianDialogs.showSheet(this, "选择文件夹", "这条笔记属于…", items)
     }
 
-    private fun chooseEnterKey() {
-        val cur = settings().enterKeyAction
-        val subs = listOf("按回车直接换行，写 Markdown 最常用", "按回车收起软键盘", "按回车保存并返回列表")
-        val items = Settings.ENTER_NAMES.mapIndexed { i, name ->
-            WeilianDialogs.SheetItem(title = name, subtitle = subs[i], selected = cur == i, onClick = {
-                repo().updateSettings { it.copy(enterKeyAction = i) }
-                toast("回车键行为已更新")
-            })
-        }
-        WeilianDialogs.showSheet(this, "回车键行为", "物理键盘 / 部分输入法生效", items)
-    }
-
     private fun showStats() {
-        val body = textNow()
         val created = if (current.createdAt > 0) Formats.dateTime(current.createdAt) else "还没保存"
         val updated = if (current.updatedAt > 0) Formats.dateTime(current.updatedAt) else "还没保存"
-        val msg = "字数（不含空白）：${MarkdownActions.wordCount(body)} 字\n" +
-            "行数：${MarkdownActions.lineCount(body)} 行\n" +
-            "图片：${MarkdownActions.imageCount(body)} 张\n" +
+        val msg = "字数（不含空白）：${MarkdownActions.wordCount(bodyText)} 字\n" +
+            "行数：${MarkdownActions.lineCount(bodyText)} 行\n" +
+            "图片：${MarkdownActions.imageCount(bodyText)} 张\n" +
             "附件：${attachments.size} 个\n" +
             "创建：$created\n更新：$updated"
         WeilianDialogs.message(this, "字数统计", msg, "好")
     }
 
-    private fun convertRichToMarkdown() {
-        if (current.format != Note.FORMAT_RICH) return
-        WeilianDialogs.confirm(this, "转换为 Markdown", "旧版富文本的粗体区间会转为 **标记**；段落对齐与图片宽度设置会降级（图片仍保留）。转换前会先保存当前内容。", "转换", onConfirm = {
-            saveSilently()
-            val body = textNow()
-            val md = MarkdownActions.fromRichNote(current.copy(body = body))
-            restoring = true
-            bodyField.setText(md)
-            restoring = false
-            current = current.copy(format = Note.FORMAT_MD, body = md, boldRanges = emptyList(), alignments = emptyMap())
-            richBanner.visibility = View.GONE
-            markDirty()
-            saveSilently()
-            toast("已转换为 Markdown")
-        })
-    }
-
     private fun confirmTrash() {
-        WeilianDialogs.confirm(this, "移到回收站", "「${current.displayTitle()}」将移到回收站，30 天内可以恢复。", "移到回收站", danger = true, onConfirm = {
+        WeilianDialogs.confirm(this, "移到回收站", "「${currentTitle()}」将移到回收站，30 天内可以恢复。", "移到回收站", danger = true, onConfirm = {
+            commitUndoBurst()
             saveSilently()
             val n = repo().note(noteId ?: "") ?: current
             repo().upsertNote(n.copy(deletedAt = System.currentTimeMillis()))
@@ -1280,10 +1147,7 @@ class EditorActivity : PinkBaseActivity() {
     // ------------------------------------------------------------ lifecycle
 
     private fun handleBack() {
-        if (previewMode) {
-            setPreview(false)
-            return
-        }
+        commitUndoBurst()
         saveSilently()
         finishWithSlide()
     }
@@ -1299,8 +1163,8 @@ class EditorActivity : PinkBaseActivity() {
     }
 
     override fun onPause() {
-        handler.removeCallbacks(selPoll)
-        saveSilently()
+        commitUndoBurst()
+        if (::titleField.isInitialized) saveSilently()
         super.onPause()
     }
 

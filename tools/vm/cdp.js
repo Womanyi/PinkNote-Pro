@@ -23,7 +23,7 @@ function getJson(url) {
 async function main() {
   const args = process.argv.slice(2);
   const cmd = args[0] || 'list';
-  const port = 9222;
+  const port = Number(process.env.PINKNOTE_CDP_PORT || 9222);
   const rawList = await getJson(`http://127.0.0.1:${port}/json`);
   const targets = JSON.parse(rawList);
   if (cmd === 'list') { console.log(rawList); return; }

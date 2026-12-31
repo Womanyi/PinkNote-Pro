@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>PinkNote Pro · editor.js headless harness</title>
+<link rel="stylesheet" href="../../app/src/main/assets/web/katex.min.css">
+<link rel="stylesheet" href="../../app/src/main/assets/web/weilian.css">
+</head>
+<body class="md-body">
+<article class="md-preview" id="content"></article>
+<script>
+  window.__events = [];
+  window.PinkNote = {
+    onReady: function () { window.__ready = true; },
+    onContentChange: function (md) { window.__events.push({ type: 'content', md: md }); window.__lastMd = md; },
+    onEditAtomic: function (kind, payload, uid) { window.__events.push({ type: 'atomic', kind: kind, payload: payload, uid: uid }); },
+    onNotice: function (msg) { window.__events.push({ type: 'notice', msg: msg }); },
+    openAttachment: function (id) { window.__events.push({ type: 'att', id: id }); },
+    openLink: function (url) { window.__events.push({ type: 'link', url: url }); },
+    copyCode: function (code) { window.__events.push({ type: 'copy', code: code }); }
+  };
+  window.PINKNOTE_MODE = 'app';
+  window.PINKNOTE_EDITABLE = true;
+  window.PINKNOTE_HEADER = { title: '', meta: [] };
+  window.PINKNOTE_SOURCE = '';
+</script>
+<script src="../../app/src/main/assets/web/markdown-it.min.js"></script>
+<script src="../../app/src/main/assets/web/katex.min.js"></script>
+<script src="../../app/src/main/assets/web/highlight.min.js"></script>
+<script src="../../app/src/main/assets/web/preview.js"></script>
+<script src="../../app/src/main/assets/web/editor.js"></script>
+</body>
+</html>

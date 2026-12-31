@@ -270,13 +270,13 @@ class SettingsActivity : PinkBaseActivity() {
         aboutCard.addView(rowUi("更新日志", "每个版本的改动", p, trailing = "查看") {
             startActivity(DocumentActivity.intent(this, "docs/changelog.md", "更新日志")); slideIn()
         })
-        aboutCard.addView(rowUi("开源许可", "Markwon · markdown-it · KaTeX · highlight.js 等", p, trailing = "查看") {
+        aboutCard.addView(rowUi("开源许可", "markdown-it · KaTeX · highlight.js 等", p, trailing = "查看") {
             startActivity(DocumentActivity.intent(this, "docs/licenses.md", "开源许可")); slideIn()
         })
         aboutCard.addView(rowUi("作者与联系", "ManYi（LuLu） · womanyi2023@outlook.com", p, trailing = "复制邮箱") {
             FileOpener.copyText(this, "邮箱", "womanyi2023@outlook.com")
         })
-        aboutCard.addView(rowUi("版本", "PinkNote Pro 1.0.1 · GPL-3.0 · 离线优先，不收集任何数据", p))
+        aboutCard.addView(rowUi("版本", "PinkNote Pro 1.1.0 · GPL-3.0 · 离线优先，不收集任何数据", p))
         val crash = CrashGuard.latest(this)
         if (crash != null) {
             aboutCard.addView(rowUi("查看崩溃日志", "上次运行出过错 · 点这里复制日志内容", p, trailing = "查看") {

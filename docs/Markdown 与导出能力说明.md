@@ -76,3 +76,16 @@
 - PDF 导出不内嵌附件二进制与原始图片附件文件（图片为正文内嵌的本地图片，会随页面绘制）。
 - 局域网分享的 Web 端为只读；查看模式内的表格/选区编辑仅在 App 预览中可用（`PINKNOTE_MODE='app'`）。
 - 系统打印路径（`PrintManager`）作为备选保留，部分模拟器 / 精简 ROM 可能没有打印面板；默认导出走直接生成文件的路径。
+
+## v1.1.0 编辑模型更新（2026-12-31）
+
+> 上文第 1、2 节中涉及「编辑模式 / 查看模式 / Markwon 编辑高亮 / 工具栏回填已有代码块或表格」的描述为 v1.0.x 的历史实现；v1.1.0 起以下列为准。
+
+- **所见即所得预览编辑（`assets/web/editor.js`）**：打开笔记即进入可编辑预览；段落、H1–H6、引用内段落、列表项（无序 / 有序 / 任务）、表格单元格设置 `contenteditable=true` 直接编辑。行内公式、图片、贴纸、附件链接、任务复选框为不可编辑的原子节点。
+- **原子块**：代码块与公式块不可直接改字，点按后经 `PinkNote.onEditAtomic(kind, payload, uid)` 回传宿主，打开「编辑代码块 / 编辑公式」弹层回填原内容，确认后 `PinkNoteRich.replaceBlock(uid, markdown)` 原位替换。
+- **DOM → Markdown 序列化**：未修改的块用渲染时标注的 `data-pn-start/end` 行号从原源码切片保留（`_pnRaw`），仅被修改的块按语义标签序列化：`h1..h6`、`p`、`blockquote`、`ul/ol/li`（含 `- [ ] / - [x]` 任务）、GFM 表格（保列对齐）、围栏代码块（保留语言）、`$$…$$` 公式（取 KaTeX annotation 原始 TeX）、`**粗体**`、`*斜体*`、`~~删除线~~`、`` `行内代码` ``、`[文本](链接)`、`![alt](src "title")`、`---`。键入的 Markdown 特殊字符会转义；块之间统一以空行连接，文末保留单个换行。
+- **行内格式**：加粗 / 斜体 / 删除线使用手工语义标签（`strong` / `em` / `s`）包裹与取消，不依赖 `execCommand`，标题内选中同样生效；行内代码手工 `<code>` 包裹；链接经宿主弹窗输入 `http(s)/mailto` 地址后 `createLink`。
+- **源码视图**：原生 TextView 只读展示 `PinkNoteRich.getMarkdown()` 的结果，原样保留全部 Markdown 字符，行级着色，可长按复制或点「复制源码」；改用等宽纯文本后不再包含 Markwon 依赖。
+- **标题**：`MarkdownActions.autoTitle(md)` 优先首个一级标题（跳过围栏代码块），否则首行；`MarkdownActions.firstHeading(md, level)` 供标题栏自动回填；笔记页头部不渲染标题，PDF/打印保留。
+- **回收 / 保存**：每次 DOM input 即时 `PinkNote.onContentChange(markdown)` 回传宿主；宿主 1 秒防抖自动保存，撤销/重做为 Markdown 全文快照（80 步，连续输入合并）。
+- **未改动**：离线拦截策略（仅 `pinknote.local` 与 data/about/blob 放行、远程图片不加载）、PDF 直出（`PdfDocument`，print 模式不加载 editor.js、不可编辑）、Markdown 导出、全部 .md 打包与纯文本导出复用同一 `bodyText`。

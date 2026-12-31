@@ -71,6 +71,44 @@ object MarkdownActions {
         return if (first.length > 24) first.take(24) + "…" else first
     }
 
+    /**
+     * 自动识别标题：优先取正文中第一个一级标题（跳过围栏代码块里的 `#` 注释），
+     * 没有 H1 时退回第一行非空正文（去 Markdown 标记）。最长 24 字，超出以省略号结尾。
+     */
+    fun autoTitle(md: String): String {
+        val h1 = firstHeading(md, 1)
+        if (!h1.isNullOrBlank()) return if (h1.length > 24) h1.take(24) + "…" else h1
+        return plainFirstLine(md)
+    }
+
+    /** 返回正文中第一个指定级别 ATX 标题的纯文本（不进入 fenced code block）。 */
+    fun firstHeading(md: String, level: Int = 1): String? {
+        val text = md.replace("\r\n", "\n").replace('\r', '\n')
+        var fenceChar = '\u0000'
+        var fenceLen = 0
+        val openFence = Regex("^\\s*(`{3,}|~{3,})")
+        val heading = Regex("^\\s{0,3}(#{1,6})\\s+(.*?)\\s*#*\\s*$")
+        for (line in text.lines()) {
+            val trimmed = line.trim()
+            if (fenceLen > 0) {
+                if (trimmed.length >= fenceLen && trimmed.all { it == fenceChar }) fenceLen = 0
+                continue
+            }
+            val fm = openFence.find(line)
+            if (fm != null) {
+                val f = fm.groupValues[1]
+                fenceChar = f[0]
+                fenceLen = f.length
+                continue
+            }
+            val m = heading.find(line) ?: continue
+            if (m.groupValues[1].length != level) continue
+            val plain = toPlainText(m.groupValues[2]).replace(Regex("\\s+"), " ").trim()
+            if (plain.isNotEmpty()) return plain
+        }
+        return null
+    }
+
     fun previewOf(body: String, maxChars: Int = 80): String {
         val plain = toPlainText(body).replace(Regex("\\s+"), " ").trim()
         return if (plain.length <= maxChars) plain else plain.take(maxChars).trimEnd() + "…"

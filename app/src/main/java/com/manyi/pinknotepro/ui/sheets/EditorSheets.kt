@@ -181,9 +181,15 @@ object FormulaEditSheet {
         "矩阵" to "\\begin{pmatrix} 1 & 0 \\\\ 0 & 1 \\end{pmatrix}",
     )
 
-    fun show(activity: AppCompatActivity, onInsert: (String) -> Unit) {
+    fun show(
+        activity: AppCompatActivity,
+        initialTex: String = "",
+        initialBlock: Boolean = false,
+        editing: Boolean = false,
+        onInsert: (String) -> Unit,
+    ) {
         val p = Palette.of(activity)
-        var block = false
+        var block = initialBlock
         var pageReady = false
         var previewWeb: WebView? = null
         var inputRef: AppCompatEditText? = null
@@ -192,7 +198,7 @@ object FormulaEditSheet {
         var renderNow: () -> Unit = {}
         var scheduleRender: () -> Unit = {}
 
-        val dialog = Panels.show(activity, "插入公式", "支持常用 LaTeX 子集 · 离线 KaTeX 渲染") { panel, dialog ->
+        val dialog = Panels.show(activity, if (editing) "编辑公式" else "插入公式", "支持常用 LaTeX 子集 · 离线 KaTeX 渲染") { panel, dialog ->
             // 行内 / 块级切换
             val modeRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             var inlineChip: LinearLayout? = null
@@ -213,6 +219,10 @@ object FormulaEditSheet {
                 maxLines = 4
                 gravity = Gravity.TOP or Gravity.START
                 setPadding(activity.dp(12), activity.dp(10), activity.dp(12), activity.dp(10))
+                if (initialTex.isNotEmpty()) {
+                    setText(initialTex)
+                    setSelection(initialTex.length)
+                }
             }
             inputRef = input
             panel.addView(input, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = activity.dp(8) })
@@ -284,7 +294,7 @@ object FormulaEditSheet {
                 }
             })
 
-            panel.addView(Panels.buttonsRow(activity, { dialog.dismiss() }, "插入公式", {
+            panel.addView(Panels.buttonsRow(activity, { dialog.dismiss() }, if (editing) "更新公式" else "插入公式", {
                 val tex = input.text?.toString().orEmpty().trim()
                 if (tex.isEmpty()) {
                     input.error = "请输入 LaTeX 公式"

@@ -300,3 +300,24 @@ html.pdf-mode .table-wrap table { width: 100% !important; min-width: 0 !importan
 html.pdf-mode a { color: #C85C82 !important; text-decoration: none !important; }
 html.pdf-mode .katex { font-size: 1.05em; }
 html.pdf-mode .katex-display { overflow: visible !important; }
+
+/* ===== 所见即所得编辑（v1.1.0，仅笔记编辑页 PINKNOTE_EDITABLE） ===== */
+.md-preview.pn-editable { min-height: 62vh; padding-bottom: 120px; caret-color: var(--primary); }
+.md-preview.pn-editable.pn-empty::before {
+  content: "点这里开始书写… 支持标题、列表、表格与公式";
+  color: var(--on-surface-variant); opacity: .62; display: block; padding: 8px 0;
+  font-size: calc(14px * var(--font-scale)); pointer-events: none;
+}
+.pn-editable [contenteditable="true"] {
+  outline: none; -webkit-user-select: text; user-select: text; caret-color: var(--primary);
+  transition: background-color .16s ease;
+}
+.pn-editable [contenteditable="true"]:focus { background-color: var(--surface-variant); }
+.pn-editable h1[contenteditable="true"]:focus,
+.pn-editable h2[contenteditable="true"]:focus,
+.pn-editable h3[contenteditable="true"]:focus { background-color: transparent; }
+.pn-editable .code-block, .pn-editable .math-block { cursor: pointer; }
+.pn-editable .code-block:active, .pn-editable .math-block:active { opacity: .86; }
+.pn-editable .task-checkbox { pointer-events: auto; }
+.pn-editable .editable-table th[contenteditable="true"]:focus,
+.pn-editable .editable-table td[contenteditable="true"]:focus { background-color: transparent; }

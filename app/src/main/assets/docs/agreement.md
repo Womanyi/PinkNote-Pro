@@ -28,7 +28,7 @@ PinkNote Pro 是一套微涟 M3 设计的、离线优先的个人笔记与 Markd
 - 你插入的图片会压缩后存入应用私有目录；你导入的贴纸同样只保存在本机。
 - 你通过系统文件选择器添加的附件会**复制一份**到应用私有目录的 `attachments/`，单个文件上限 100MB；原文件不会被修改或删除。
 - 旧版 PinkNote 的 `.pinknote` 备份可被兼容导入；导入时只读取你选择的文件。
-- 使用 GPL-3.0 开源许可的第三方组件（Markwon、markdown-it、KaTeX、highlight.js 等）的版权与许可见「开源许可」页。
+- 使用开源许可的第三方组件（markdown-it、KaTeX、highlight.js 等）的版权与许可见「开源许可」页。
 
 ## 五、关于责任
 

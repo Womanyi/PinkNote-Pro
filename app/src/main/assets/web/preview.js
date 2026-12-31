@@ -117,6 +117,8 @@
     };
     md.renderer.rules.math_block = function (tokens, idx) {
       var content = tokens[idx].content || '';
+      var tk = tokens[idx];
+      var mapAttr = (tk.map && tk.map.length > 1) ? ' data-pn-start="' + tk.map[0] + '" data-pn-end="' + tk.map[1] + '"' : '';
       if (!window.katex) return '<pre class="katex-error">' + escapeHtml(content) + '</pre>';
       var rendered;
       try {
@@ -124,7 +126,7 @@
       } catch (e) {
         rendered = '<span class="katex-error">' + escapeHtml(content) + '</span>';
       }
-      return '<div class="math-block">' + rendered + '</div>';
+      return '<div class="math-block"' + mapAttr + '>' + rendered + '</div>';
     };
   }
 
@@ -165,6 +167,18 @@
 
   /* ---------- 代码块 / 图片 / 链接渲染器 ---------- */
   function installRenderers(md) {
+    // 给每个顶级块补上源码起止行（所见即所得编辑时保留未修改块的原始 Markdown）
+    md.core.ruler.push('pn_block_map', function (state) {
+      var tokens = state.tokens;
+      for (var i = 0; i < tokens.length; i++) {
+        var t = tokens[i];
+        if (!t.map || t.map.length < 2 || t.level !== 0) continue;
+        if (t.nesting === 1 || t.type === 'fence' || t.type === 'code_block' || t.type === 'hr' || t.type === 'math_block') {
+          t.attrSet('data-pn-start', String(t.map[0]));
+          t.attrSet('data-pn-end', String(t.map[1]));
+        }
+      }
+    });
     // 给块级元素标注源码行号（查看模式下把选区映射回 Markdown 源）
     md.renderer.rules.paragraph_open = function (tokens, idx, options, env, self) {
       var token = tokens[idx];
@@ -188,15 +202,24 @@
         try { highlighted = window.hljs.highlight(code, { language: lang }).value; } catch (e) { highlighted = null; }
       }
       if (highlighted === null) highlighted = escapeHtml(code);
-      return '<div class="code-block"><div class="code-head"><span class="code-lang">' + escapeHtml(label) +
+      var mapAttr = (token.map && token.map.length > 1) ? ' data-pn-start="' + token.map[0] + '" data-pn-end="' + token.map[1] + '"' : '';
+      return '<div class="code-block"' + mapAttr + '><div class="code-head"><span class="code-lang">' + escapeHtml(label) +
         '</span><button type="button" class="code-copy">复制</button></div><pre><code class="hljs language-' +
         escapeHtml(label) + '">' + highlighted + '</code></pre></div>';
     };
 
     md.renderer.rules.code_block = function (tokens, idx) {
-      var code = tokens[idx].content || '';
-      return '<div class="code-block"><div class="code-head"><span class="code-lang">text</span><button type="button" class="code-copy">复制</button></div><pre><code class="hljs language-text">' +
+      var token = tokens[idx];
+      var code = token.content || '';
+      var mapAttr = (token.map && token.map.length > 1) ? ' data-pn-start="' + token.map[0] + '" data-pn-end="' + token.map[1] + '"' : '';
+      return '<div class="code-block"' + mapAttr + '><div class="code-head"><span class="code-lang">text</span><button type="button" class="code-copy">复制</button></div><pre><code class="hljs language-text">' +
         escapeHtml(code) + '</code></pre></div>';
+    };
+
+    md.renderer.rules.hr = function (tokens, idx) {
+      var token = tokens[idx];
+      var mapAttr = (token.map && token.map.length > 1) ? ' data-pn-start="' + token.map[0] + '" data-pn-end="' + token.map[1] + '"' : '';
+      return '<hr' + mapAttr + '>';
     };
 
     md.renderer.rules.image = function (tokens, idx, options, env, self) {
@@ -204,6 +227,7 @@
       var src = token.attrGet('src') || '';
       var title = token.attrGet('title') || '';
       var alt = self.renderInlineAsText(token.children || [], options, env);
+      var dataAttrs = ' data-pn-src="' + escapeHtml(src) + '" data-pn-alt="' + escapeHtml(alt) + '" data-pn-title="' + escapeHtml(title) + '"';
       var w = null, align = 0;
       var m = /(?:^|;)w=(\d+)(?:;a=(\d))?/.exec(title);
       if (m) { w = Math.max(10, Math.min(100, parseInt(m[1], 10))); align = parseInt(m[2] || '0', 10); }
@@ -211,22 +235,22 @@
       if (/^sticker:/i.test(src)) {
         var key = src.slice('sticker:'.length);
         var out = '/sticker/' + encodeURIComponent(key.replace(/\.png$/i, '')) + '.png';
-        return '<img class="md-img sm-sticker" src="' + escapeHtml(out) + '" alt="' + escapeHtml(alt || '贴纸') + '">';
+        return '<img class="md-img sm-sticker" src="' + escapeHtml(out) + '" alt="' + escapeHtml(alt || '贴纸') + '"' + dataAttrs + '>';
       }
       if (/^https?:/i.test(src)) {
-        return '<span class="remote-img">[离线模式不加载网络图片' + (alt ? '：' + escapeHtml(alt) : '') + ']</span>';
+        return '<span class="remote-img"' + dataAttrs + '>[离线模式不加载网络图片' + (alt ? '：' + escapeHtml(alt) : '') + ']</span>';
       }
       if (/^data:/i.test(src) || /^file:/i.test(src)) {
-        return '<span class="remote-img">[不支持的图片地址]</span>';
+        return '<span class="remote-img"' + dataAttrs + '>[不支持的图片地址]</span>';
       }
       var name = safeDecode(src);
       if (/^media\/images\//.test(name)) name = name.slice('media/images/'.length);
       if (/[\\/]/.test(name) || name.indexOf('..') >= 0) {
-        return '<span class="remote-img">[无效的图片路径]</span>';
+        return '<span class="remote-img"' + dataAttrs + '>[无效的图片路径]</span>';
       }
       var style = w !== null ? ' style="width:' + w + '%;"' : '';
       var cls = 'md-img' + (w !== null ? ' p-align-' + align : '');
-      return '<img class="' + cls + '" src="/media/images/' + encodeURIComponent(name) + '" alt="' + escapeHtml(alt || '图片') + '"' + style + '>';
+      return '<img class="' + cls + '" src="/media/images/' + encodeURIComponent(name) + '" alt="' + escapeHtml(alt || '图片') + '"' + dataAttrs + style + '>';
     };
   }
 
@@ -474,6 +498,11 @@
 
   function render(container, markdown) {
     if (!container) return;
+    // 所见即所得编辑：由 editor.js 接管（仅笔记编辑页开启 PINKNOTE_EDITABLE）
+    if (window.PinkNoteRich && typeof window.PinkNoteRich.enabled === 'function' && window.PinkNoteRich.enabled()) {
+      window.PinkNoteRich.render(container, markdown || '');
+      return;
+    }
     var html = getMd().render(preprocess(markdown || ''));
     container.innerHTML = html;
     enhance(container);
@@ -666,6 +695,7 @@
     },
     renderInto: function (el, markdown) { render(el, markdown); },
     renderToString: function (markdown) { return getMd().render(preprocess(markdown)); },
+    renderInline: function (markdown) { return getMd().renderInline(preprocess(markdown)); },
     notifyReady: notifyReady
   };
 })();

@@ -17,8 +17,8 @@ android {
         applicationId "com.manyi.pinknotepro"
         minSdk 25
         targetSdk 34
-        versionCode 2
-        versionName "1.0.1"
+    versionCode 3
+    versionName "1.1.0"
         vectorDrawables.useSupportLibrary = true
     }
 
@@ -92,10 +92,6 @@ dependencies {
     implementation 'com.google.android.material:material:1.11.0'
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3'
 
-    // Markdown 编辑态实时语法高亮（Markwon 4.6.2 / Apache-2.0）
-    // 预览由本地离线 WebView + markdown-it + KaTeX + highlight.js 渲染
-    implementation 'io.noties.markwon:core:4.6.2'
-    implementation 'io.noties.markwon:editor:4.6.2'
-
+    // 预览与所见即所得编辑由本地离线 WebView + markdown-it + KaTeX + highlight.js 渲染（v1.1.0 起不再依赖 Markwon）
     testImplementation 'junit:junit:4.13.2'
 }

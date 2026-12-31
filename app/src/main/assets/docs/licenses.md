@@ -12,8 +12,6 @@ PinkNote Pro 使用或借鉴了以下开源项目与成果，在此致谢。各�
 
 | 组件 | 版本 | 用途 | 许可证 | 版权 |
 |---|---|---|---|---|
-| Markwon（`io.noties.markwon:core`、`editor`） | 4.6.2 | Markdown 编辑态实时语法高亮（Android 原生 Spannable） | Apache-2.0 | © 2019 Dimitry Ivanov (legal@noties.io) |
-| commonmark-java（`com.atlassian.commonmark:commonmark` 及扩展） | 0.13.0 | Markwon 的 Markdown 解析内核 | BSD-2-Clause | © Atlassian / Robin Stocker 等贡献者 |
 | markdown-it | 15.3.0 | 预览端 GFM Markdown → HTML（本地 assets） | MIT | © 2014-2024 Vitaly Puzrin, Alex Kocharin |
 | KaTeX | 0.19.6 | 数学公式渲染（本地 assets，含字体） | MIT | © 2013-2024 Khan Academy 及贡献者 |
 | highlight.js | 11.11.1 | 代码块语法高亮（本地 assets，common 语言集） | BSD-3-Clause | © 2006-2024 Josh Goebel 及贡献者 |
@@ -23,7 +21,7 @@ PinkNote Pro 使用或借鉴了以下开源项目与成果，在此致谢。各�
 
 ## 调研与借鉴（未直接复制代码）
 
-- **Markor**（gsantner/markor，Apache-2.0）—— 借鉴其「源码编辑 + 语法高亮 + 工具栏 + 预览切换」的离线 Markdown 编辑器交互模式。
+- **PinkNote Pro v1.1.0 自研**：所见即所得预览编辑（`assets/web/editor.js`）与只读源码自动生成，全部为本项目原创代码（GPL-3.0）。
 - **PinkNote 1.4.0**（同作者 ManYi 的前作）—— 借鉴其功能清单、颜文字 10 类素材与 `.pinknote` 备份兼容思路；界面与渲染全部按微涟 M3 重新设计。
 - **chat.windows.yiman**（同作者作品）—— 借鉴其 Markdown 渲染能力清单（GFM、代码块复制、数学公式）与代码块「语言标签 + 复制」交互。
 - **markdown-it-android**（imcloudfloating，MIT）—— 仅作为 WebView 渲染方案的架构参照，未引入其库。

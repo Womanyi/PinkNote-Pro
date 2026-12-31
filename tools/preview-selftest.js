@@ -43,7 +43,7 @@ check('标题 h1/h2/h3', html.includes('>大标题</h1>') && html.includes('>副
 check('强调/删除线/行内代码', html.includes('<strong>粗体</strong>') && html.includes('<em>斜体</em>') && html.includes('<s>删除线</s>') && html.includes('<code>行内代码</code>'));
 
 html = R('| 名称 | 分数 |\n| :--- | ---: |\n| 小明 | 95 |');
-check('GFM 表格', html.includes('<table>') && html.includes('>名称</th>') && html.includes('style="text-align:right"'), html);
+check('GFM 表格', html.includes('<table') && html.includes('>名称</th>') && html.includes('style="text-align:right"'), html);
 
 html = R('- [ ] 待办\n- [x] 完成');
 check('任务列表（未完成）', html.includes('task-checkbox') && html.includes('task-item') && html.includes('待办'));
@@ -80,7 +80,7 @@ html = R('<script>alert(1)</script>\n\n[x](javascript:alert(1))');
 check('原始 HTML 不执行 / javascript: 链接过滤', !html.includes('<script>alert(1)</script>') && !html.includes('href="javascript:'), html);
 
 html = R('> 引用一段话\n\n---\n\n1. 第一\n2. 第二');
-check('引用 / 分割线 / 有序列表', html.includes('<blockquote>') && html.includes('<hr>') && html.includes('<ol>'), html);
+check('引用 / 分割线 / 有序列表', html.includes('<blockquote') && html.includes('<hr') && html.includes('<ol'), html);
 
 html = R('# 标题\n\n段落文字');
 check('块级元素带源码行号（选区回写用）', html.includes('data-src-line="0"') && html.includes('data-src-line="2"'), html);

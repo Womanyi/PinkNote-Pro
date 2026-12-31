@@ -28,12 +28,12 @@ data class Note(
 ) {
     val isMarkdown: Boolean get() = format != FORMAT_RICH
 
-    /** 标题优先；标题为空时取正文第一行（去 Markdown 标记）作为显示标题。 */
+    /** 标题优先；标题为空时自动识别：优先取正文第一个一级标题，其次取第一行正文（去 Markdown 标记）。 */
     fun displayTitle(): String {
         val t = title.trim()
         if (t.isNotEmpty()) return t
-        val firstLine = MarkdownActions.plainFirstLine(body)
-        return firstLine.ifBlank { "未命名笔记" }
+        val auto = MarkdownActions.autoTitle(body)
+        return auto.ifBlank { "未命名笔记" }
     }
 
     companion object {

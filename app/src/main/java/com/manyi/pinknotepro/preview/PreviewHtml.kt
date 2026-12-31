@@ -111,6 +111,7 @@ object PreviewHtml {
         attachments: List<Attachment> = emptyList(),
         meta: List<HeaderMeta> = emptyList(),
         mode: String = "app",
+        editable: Boolean = false,
     ): String {
         val sb = StringBuilder()
         sb.append("<!DOCTYPE html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\">")
@@ -125,6 +126,7 @@ object PreviewHtml {
         sb.append(attachmentsHtml(attachments))
         sb.append("<script>")
         sb.append("window.PINKNOTE_MODE=").append(Json.stringify(mode)).append(';')
+        sb.append("window.PINKNOTE_EDITABLE=").append(if (editable) "true" else "false").append(';')
         sb.append("window.PINKNOTE_HEADER=").append(headerJson(title, meta)).append(';')
         sb.append("window.PINKNOTE_SOURCE=").append(Json.stringify(markdown)).append(';')
         sb.append("</script>")
@@ -132,6 +134,7 @@ object PreviewHtml {
         sb.append("<script src=\"/assets/web/katex.min.js\"></script>")
         sb.append("<script src=\"/assets/web/highlight.min.js\"></script>")
         sb.append("<script src=\"/assets/web/preview.js\"></script>")
+        if (editable) sb.append("<script src=\"/assets/web/editor.js\"></script>")
         sb.append("</body></html>")
         return sb.toString()
     }
