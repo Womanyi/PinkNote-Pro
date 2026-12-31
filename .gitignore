@@ -1,0 +1,21 @@
+# Gradle / IDE
+.gradle/
+build/
+app/build/
+*.iml
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Local machine config & signing secrets
+local.properties
+keystore.properties
+keystore/
+*.jks
+*.keystore
+
+# Temp
+_vendor_tmp/
+*.tmp
+*.log
