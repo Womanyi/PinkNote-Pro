@@ -143,13 +143,17 @@ fun Context.primaryButton(value: String, iconRes: Int? = null): MaterialButton =
         text = value
         textSize = 14f
         isAllCaps = false
-        cornerRadius = dp(WeilianTokens.BUTTON_RADIUS)
+        maxLines = 1
+        cornerRadius = dp(12)
         backgroundTintList = colorState(R.color.weilian_primary)
+        strokeWidth = dp(1)
+        strokeColor = colorState(R.color.weilian_primary)
         setTextColor(color(R.color.weilian_on_primary))
         insetTop = 0
         insetBottom = 0
         minHeight = dp(44)
         minimumHeight = dp(44)
+        minimumWidth = dp(64)
         iconRes?.let {
             setIconResource(iconRes)
             iconTint = colorState(R.color.weilian_on_primary)
@@ -166,15 +170,17 @@ fun Context.outlineButton(value: String, iconRes: Int? = null): MaterialButton =
         text = value
         textSize = 14f
         isAllCaps = false
-        cornerRadius = dp(WeilianTokens.BUTTON_RADIUS)
+        maxLines = 1
+        cornerRadius = dp(12)
         backgroundTintList = colorState(R.color.weilian_surface)
         strokeWidth = dp(1)
-        strokeColor = colorState(R.color.weilian_outline_variant)
+        strokeColor = colorState(R.color.weilian_outline)
         setTextColor(color(R.color.weilian_on_surface))
         insetTop = 0
         insetBottom = 0
-        minHeight = dp(42)
-        minimumHeight = dp(42)
+        minHeight = dp(44)
+        minimumHeight = dp(44)
+        minimumWidth = dp(64)
         iconRes?.let {
             setIconResource(iconRes)
             iconTint = colorState(R.color.weilian_on_surface_variant)
@@ -191,14 +197,19 @@ fun Context.textButton(value: String, tintId: Int = R.color.weilian_primary): Ma
         text = value
         textSize = 12.5f
         isAllCaps = false
-        cornerRadius = dp(10)
-        backgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT)
+        maxLines = 1
+        cornerRadius = dp(12)
+        // 统一：文字按钮也使用描边样式（surface 底 + 1dp outline 边框），与主按钮 / 描边按钮同高 44dp 系列
+        backgroundTintList = colorState(R.color.weilian_surface)
+        strokeWidth = dp(1)
+        strokeColor = colorState(R.color.weilian_outline)
         setTextColor(color(tintId))
         insetTop = 0
         insetBottom = 0
-        minHeight = dp(32)
-        minimumHeight = dp(32)
-        setPadding(dp(8), 0, dp(8), 0)
+        minHeight = dp(40)
+        minimumHeight = dp(40)
+        minimumWidth = dp(56)
+        setPadding(dp(12), 0, dp(12), 0)
         stateListAnimator = null
         WeilianMotion.pressBounce(this)
     }
@@ -216,9 +227,13 @@ fun Context.iconButton(
         insetTop = 0
         insetBottom = 0
         cornerRadius = dp(12)
+        strokeWidth = dp(1)
+        strokeColor = colorState(R.color.weilian_outline)
         backgroundTintList = if (background) colorState(R.color.weilian_surface_variant) else ColorStateList.valueOf(Color.TRANSPARENT)
-        minWidth = dp(42)
-        minHeight = dp(42)
+        minWidth = dp(44)
+        minHeight = dp(44)
+        minimumWidth = dp(44)
+        minimumHeight = dp(44)
         stateListAnimator = null
         WeilianMotion.pressBounce(this)
     }

@@ -164,6 +164,15 @@ object WeilianDialogs {
         }
         dialog.show()
         dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        // 入场动画：底部弹层自下而上轻滑 + 淡入
+        panel.translationY = context.dp(48).toFloat()
+        panel.alpha = 0f
+        panel.animate()
+            .translationY(0f)
+            .alpha(1f)
+            .setDuration(260)
+            .setInterpolator(android.view.animation.DecelerateInterpolator(1.4f))
+            .start()
         return dialog
     }
 

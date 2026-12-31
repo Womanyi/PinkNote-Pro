@@ -51,7 +51,7 @@ class AgreementActivity : PinkBaseActivity() {
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(4), dp(6), dp(8), dp(2))
+            setPadding(dp(4), dp(6), dp(8), dp(4))
         }
         val back = iconButton(R.drawable.ic_back, R.color.weilian_on_surface_variant, background = false)
         back.setOnClickListener { if (readonly) finish() else onBackPressed() }
@@ -75,6 +75,7 @@ class AgreementActivity : PinkBaseActivity() {
         } else {
             val disagree = outlineButton("不同意")
             disagree.setOnClickListener { confirmExit() }
+            // 统一按键大小：两个按钮等宽等高
             bar.addView(disagree, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(10) })
             val agree = primaryButton("同意并继续")
             agree.setOnClickListener {
@@ -84,7 +85,7 @@ class AgreementActivity : PinkBaseActivity() {
                 startActivity(i)
                 finish()
             }
-            bar.addView(agree, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.4f))
+            bar.addView(agree, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         }
         column.addView(bar)
     }

@@ -106,10 +106,10 @@ object TableEditSheet {
                     val rowBox = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
                     rowBox.addView(activity.labelUi("${r + 2}行", 10f, p.onSurfaceVariant).apply {
                         setPadding(0, 0, activity.dp(6), 0)
-                    }, LinearLayout.LayoutParams(activity.dp(32), LinearLayout.LayoutParams.WRAP_CONTENT))
+                    }, LinearLayout.LayoutParams(activity.dp(30), LinearLayout.LayoutParams.WRAP_CONTENT))
                     for (c in 0 until 8) {
                         val cell = TextView(activity).apply {
-                            background = rippleBg(p.surfaceVariant, 6f, if (p.isNight) 0x22FFFFFF else 0x12000000)
+                            background = activity.roundedBg(p.surfaceVariant, 6f, p.outline, 1)
                             setOnClickListener {
                                 val rCount = r + 2
                                 val cCount = c + 1
@@ -118,8 +118,8 @@ object TableEditSheet {
                                 onInsert(md)
                             }
                         }
-                        rowBox.addView(cell, LinearLayout.LayoutParams(activity.dp(29), activity.dp(22)).apply {
-                            marginEnd = activity.dp(4)
+                        rowBox.addView(cell, LinearLayout.LayoutParams(activity.dp(27), activity.dp(22)).apply {
+                            marginEnd = activity.dp(3)
                             bottomMargin = activity.dp(3)
                         })
                     }

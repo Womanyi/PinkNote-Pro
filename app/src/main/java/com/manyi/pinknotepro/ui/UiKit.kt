@@ -56,9 +56,11 @@ fun Context.chipUi(
     val row = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(12), dp(8), dp(12), dp(8))
-        background = if (selected) roundedBg(palette.primaryContainer, 14f)
-        else roundedBg(palette.surface, 14f, palette.outline, 1)
+        // 统一 chip 尺寸与边框：高 38dp、圆角 12dp、1dp 描边（选中用主色描边）
+        minimumHeight = dp(38)
+        setPadding(dp(12), dp(9), dp(12), dp(9))
+        background = if (selected) roundedBg(palette.primaryContainer, 12f, palette.primary, 1)
+        else roundedBg(palette.surface, 12f, palette.outline, 1)
         isClickable = onClick != null
         if (onClick != null) {
             WeilianMotion.pressBounce(this)

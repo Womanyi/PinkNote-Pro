@@ -18,6 +18,7 @@ import android.webkit.WebViewClient
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
+import android.widget.ScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
@@ -76,10 +77,18 @@ object Panels {
         close.setOnClickListener { dialog.dismiss() }
         head.addView(close)
         panel.addView(head)
-        panel.addView(activity.textView("", 4f, R.color.weilian_transparent).apply {
-            layoutParams = LinearLayout.LayoutParams(1, activity.dp(6))
+        // 可滚动内容区：内容超高时自动滚动，保证弹层永远不超出画面
+        val body = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        val scroll = ScrollView(activity).apply {
+            isFillViewport = false
+            clipToPadding = false
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            addView(body, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        }
+        panel.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = activity.dp(6)
         })
-        build(panel, dialog)
+        build(body, dialog)
         dialog.setContentView(panel)
         dialog.window?.let { w ->
             w.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
@@ -90,6 +99,15 @@ object Panels {
         }
         dialog.show()
         dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        // 入场动画：自下而上轻滑 + 淡入
+        panel.translationY = activity.dp(48).toFloat()
+        panel.alpha = 0f
+        panel.animate()
+            .translationY(0f)
+            .alpha(1f)
+            .setDuration(260)
+            .setInterpolator(android.view.animation.DecelerateInterpolator(1.4f))
+            .start()
         return dialog
     }
 
@@ -107,8 +125,16 @@ object Panels {
             // 不抢焦点：在编辑页选中文字后点工具按钮，EditText 的选区与焦点保持不变
             isFocusable = false
             isFocusableInTouchMode = false
-            setPadding(activity.dp(13), activity.dp(8), activity.dp(13), activity.dp(8))
-            background = if (primary) activity.roundedBg(palette.primary, 12f) else activity.roundedBg(palette.surfaceVariant, 12f, palette.outline, 1)
+            // 统一按键尺寸：高 40dp、最小宽 44dp、圆角 12dp、1dp 边框
+            minHeight = activity.dp(40)
+            minimumHeight = activity.dp(40)
+            minWidth = activity.dp(44)
+            minimumWidth = activity.dp(44)
+            maxLines = 1
+            includeFontPadding = false
+            setPadding(activity.dp(12), 0, activity.dp(12), 0)
+            background = if (primary) activity.roundedBg(palette.primary, 12f, palette.primary, 1)
+            else activity.roundedBg(palette.surface, 12f, palette.outline, 1)
             WeilianMotion.pressBounce(this)
             setOnClickListener { onClick() }
         }

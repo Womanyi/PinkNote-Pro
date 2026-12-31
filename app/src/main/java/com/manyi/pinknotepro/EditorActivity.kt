@@ -80,8 +80,12 @@ class EditorActivity : PinkBaseActivity() {
     private lateinit var editScroll: ScrollView
     private lateinit var previewView: MarkdownPreviewView
     private lateinit var toolbarHost: HorizontalScrollView
+    private lateinit var toolbarArea: LinearLayout
+    private lateinit var toolbarToggle: TextView
+    private var toolbarCollapsed = false
     private lateinit var previewBar: HorizontalScrollView
     private lateinit var previewSelBar: HorizontalScrollView
+    private lateinit var saveBadge: TextView
     private lateinit var selHint: TextView
     private lateinit var attachmentsBox: LinearLayout
     private lateinit var richBanner: TextView
@@ -91,6 +95,7 @@ class EditorActivity : PinkBaseActivity() {
     private lateinit var saveBtn: MaterialButton
 
     private var noteId: String? = null
+    private var lastSavedAt: Long = 0L
     private var folderId: String? = null
     private var current: Note = Note()
     private val attachments = mutableListOf<Attachment>()
@@ -105,7 +110,7 @@ class EditorActivity : PinkBaseActivity() {
     private var typingSnapshot: Runnable? = null
     private var pendingMdExport: String? = null
     private var pendingPdfTitle: String? = null
-    private val autoSave = Runnable { if (dirty && settings().autoSave) saveSilently() }
+    private val autoSave = Runnable { if (dirty && settings().autoSave) saveSilently(auto = true) }
 
     private val pickImage = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) handlePickedImage(uri)
@@ -169,12 +174,24 @@ class EditorActivity : PinkBaseActivity() {
         setContentView(root)
         val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(column, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        // 保存提示徽标（顶部居中浮动，淡入滑出）
+        saveBadge = labelUi("已保存", 12f, p.onPrimaryContainer, true).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(16), dp(7), dp(16), dp(7))
+            background = roundedBg(p.primaryContainer, 18f, p.primary, 1)
+            elevation = dp(4).toFloat()
+            visibility = View.GONE
+            alpha = 0f
+        }
+        root.addView(saveBadge, FrameLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+            topMargin = dp(62)
+        })
 
         // 顶栏
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(4), dp(6), dp(6), dp(4))
+            setPadding(dp(6), dp(6), dp(6), dp(4))
         }
         val back = iconButton(R.drawable.ic_back, R.color.weilian_on_surface_variant, background = false)
         back.setOnClickListener { handleBack() }
@@ -289,7 +306,7 @@ class EditorActivity : PinkBaseActivity() {
                 selLine = line
                 selText = text
                 if (::previewSelBar.isInitialized) {
-                    previewSelBar.visibility = if (previewMode && line >= 0 && text.isNotBlank()) View.VISIBLE else View.GONE
+                    showPreviewSelBar(previewMode && line >= 0 && text.isNotBlank())
                 }
             }
         }
@@ -325,8 +342,20 @@ class EditorActivity : PinkBaseActivity() {
         previewSelBar.addView(selRow)
         column.addView(previewSelBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
+        // 编辑工具栏区域：左侧固定「隐藏/展开工具」按钮，右侧横向滚动工具条
         buildToolbar(p)
-        column.addView(toolbarHost)
+        toolbarArea = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(4), dp(10), dp(6))
+            setBackgroundColor(p.surface)
+        }
+        toolbarToggle = Panels.smallButton(this, "隐藏工具 ▾", p) { toggleToolbar() }
+        toolbarArea.addView(toolbarToggle, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            marginEnd = dp(6)
+        })
+        toolbarArea.addView(toolbarHost, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        column.addView(toolbarArea)
         buildPreviewBar(p)
         column.addView(previewBar)
         updateSegments(p)
@@ -360,15 +389,21 @@ class EditorActivity : PinkBaseActivity() {
         labelUi(text, 12f, palette().onSurfaceVariant, true).apply {
             gravity = Gravity.CENTER
             includeFontPadding = false
-            setPadding(dp(11), dp(7), dp(11), dp(7))
+            isFocusable = false
+            isFocusableInTouchMode = false
+            minHeight = dp(38)
+            minimumHeight = dp(38)
+            minWidth = dp(52)
+            minimumWidth = dp(52)
+            setPadding(dp(10), 0, dp(10), 0)
             WeilianMotion.pressBounce(this)
             setOnClickListener { onClick() }
         }
 
     private fun updateSegments(p: Palette) {
-        editChip.background = if (!previewMode) roundedBg(p.primary, 12f) else roundedBg(p.surfaceVariant, 12f, p.outline, 1)
+        editChip.background = if (!previewMode) roundedBg(p.primary, 12f, p.primary, 1) else roundedBg(p.surface, 12f, p.outline, 1)
         editChip.setTextColor(if (!previewMode) p.onPrimary else p.onSurfaceVariant)
-        previewChip.background = if (previewMode) roundedBg(p.primary, 12f) else roundedBg(p.surfaceVariant, 12f, p.outline, 1)
+        previewChip.background = if (previewMode) roundedBg(p.primary, 12f, p.primary, 1) else roundedBg(p.surface, 12f, p.outline, 1)
         previewChip.setTextColor(if (previewMode) p.onPrimary else p.onSurfaceVariant)
     }
 
@@ -376,40 +411,55 @@ class EditorActivity : PinkBaseActivity() {
         toolbarHost = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             clipToPadding = false
-            setPadding(dp(10), dp(4), dp(10), dp(6))
-            setBackgroundColor(p.surface)
+            setPadding(0, 0, dp(8), 0)
+            setBackgroundColor(Color.TRANSPARENT)
         }
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val tools: List<Pair<String, () -> Unit>> = listOf(
-            "H1 标题" to { heading(1) },
-            "H2 副标题" to { heading(2) },
-            "H3 小标题" to { heading(3) },
-            "加粗" to { wrapSelection("bold") },
-            "斜体" to { wrapSelection("italic") },
-            "删除线" to { wrapSelection("strike") },
-            "行内代码" to { wrapSelection("code") },
-            "代码块" to { openCodeSheet() },
-            "表格" to { openTableSheet() },
-            "公式" to { FormulaEditSheet.show(this) { md -> insertBlock(md) } },
-            "引用" to { toggleLinePrefix("> ") },
-            "无序列表" to { toggleLinePrefix("- ") },
-            "有序列表" to { toggleLinePrefix("1. ") },
-            "任务列表" to { toggleLinePrefix("- [ ] ") },
-            "分割线" to { insertBlock("---") },
-            "链接" to { insertLink() },
-            "图片" to { pickImage.launch("image/*") },
-            "附件" to { openAttachments.launch(arrayOf("*/*")) },
-            "表情贴纸" to { openInsertPanel() },
-            "撤销" to { undo() },
-            "重做" to { redo() },
+        // 按功能分组，组间用细分隔线，顺序固定：标题 → 字形 → 段落 → 块级插入 → 媒体 → 历史
+        val groups: List<List<Pair<String, () -> Unit>>> = listOf(
+            listOf("H1 标题" to { heading(1) }, "H2 副标题" to { heading(2) }, "H3 小标题" to { heading(3) }),
+            listOf("加粗" to { wrapSelection("bold") }, "斜体" to { wrapSelection("italic") }, "删除线" to { wrapSelection("strike") }, "行内代码" to { wrapSelection("code") }),
+            listOf("引用" to { toggleLinePrefix("> ") }, "无序列表" to { toggleLinePrefix("- ") }, "有序列表" to { toggleLinePrefix("1. ") }, "任务列表" to { toggleLinePrefix("- [ ] ") }),
+            listOf("代码块" to { openCodeSheet() }, "表格" to { openTableSheet() }, "公式" to { FormulaEditSheet.show(this) { md -> insertBlock(md) } }, "分割线" to { insertBlock("---") }),
+            listOf("链接" to { insertLink() }, "图片" to { pickImage.launch("image/*") }, "附件" to { openAttachments.launch(arrayOf("*/*")) }, "表情贴纸" to { openInsertPanel() }),
+            listOf("撤销" to { undo() }, "重做" to { redo() }),
         )
-        for ((label, action) in tools) {
-            val b = Panels.smallButton(this, label, p) { action() }
-            row.addView(b, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                marginEnd = dp(6)
-            })
+        groups.forEachIndexed { gi, group ->
+            if (gi > 0) {
+                row.addView(View(this).apply { setBackgroundColor(p.outline) }, LinearLayout.LayoutParams(dp(1), dp(20)).apply {
+                    marginStart = dp(2)
+                    marginEnd = dp(8)
+                })
+            }
+            for ((label, action) in group) {
+                val b = Panels.smallButton(this, label, p) { action() }
+                row.addView(b, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    marginEnd = dp(6)
+                })
+            }
         }
         toolbarHost.addView(row)
+    }
+
+    /** 收起 / 展开编辑工具栏，让出更多书写空间（带动画与文字提示）。 */
+    private fun toggleToolbar() {
+        if (previewMode || !::toolbarHost.isInitialized) return
+        toolbarCollapsed = !toolbarCollapsed
+        toolbarToggle.text = if (toolbarCollapsed) "展开工具 ▸" else "隐藏工具 ▾"
+        toolbarHost.animate().cancel()
+        if (toolbarCollapsed) {
+            toolbarHost.animate().alpha(0f).translationY(dp(10).toFloat()).setDuration(140).withEndAction {
+                toolbarHost.visibility = View.GONE
+                toolbarHost.alpha = 1f
+                toolbarHost.translationY = 0f
+            }.start()
+        } else {
+            toolbarHost.visibility = View.VISIBLE
+            toolbarHost.alpha = 0f
+            toolbarHost.translationY = dp(10).toFloat()
+            toolbarHost.animate().alpha(1f).translationY(0f).setDuration(220)
+                .setInterpolator(android.view.animation.DecelerateInterpolator(1.4f)).start()
+        }
     }
 
     private fun populate() {
@@ -420,6 +470,7 @@ class EditorActivity : PinkBaseActivity() {
         richBanner.visibility = if (current.format == Note.FORMAT_RICH) View.VISIBLE else View.GONE
         installMarkdownHighlight()
         refreshAttachments()
+        lastSavedAt = if (current.updatedAt > 0) current.updatedAt else 0L
         dirty = false
         updateStatus()
     }
@@ -675,20 +726,25 @@ class EditorActivity : PinkBaseActivity() {
 
     private fun updateStatus() {
         val body = textNow()
-        val state = if (dirty) "未保存" else "已保存"
-        statusLabel.text = "$state · ${MarkdownActions.wordCount(body)} 字"
+        val words = MarkdownActions.wordCount(body)
+        statusLabel.text = when {
+            dirty -> "未保存 · $words 字"
+            lastSavedAt > 0 -> "已保存 ${Formats.timeHm(lastSavedAt)}"
+            else -> "已保存"
+        }
     }
 
     private fun sameContent(a: Note, b: Note): Boolean =
         a.title == b.title && a.body == b.body && a.folderId == b.folderId && a.attachments == b.attachments && a.format == b.format
 
-    private fun saveSilently(): Boolean {
+    private fun saveSilently(auto: Boolean = false): Boolean {
         val title = titleField.text?.toString().orEmpty().trim()
         val body = textNow()
         val atts = attachments.toList()
         val hasContent = title.isNotEmpty() || body.isNotEmpty() || atts.isNotEmpty()
         if (noteId == null && !hasContent) {
             dirty = false
+            handler.removeCallbacks(autoSave)
             updateStatus()
             return false
         }
@@ -701,21 +757,51 @@ class EditorActivity : PinkBaseActivity() {
             repo().upsertNote(next)
             current = next
             noteId = next.id
+            lastSavedAt = now
+        } else if (lastSavedAt == 0L) {
+            lastSavedAt = now
         }
         dirty = false
         handler.removeCallbacks(autoSave)
         updateStatus()
+        if (auto) showSaveBadge("已自动保存 ${Formats.timeHm(lastSavedAt)}", subtle = true)
         return true
     }
 
     private fun manualSave() {
         val ok = saveSilently()
         if (ok) {
-            toast("已保存")
+            showSaveBadge("已保存 ${Formats.timeHm(lastSavedAt)}", subtle = false)
             WeilianMotion.pressBounce(saveBtn)
         } else {
             toast("还没有内容可以保存")
         }
+    }
+
+    private var badgeHide: Runnable? = null
+
+    /** 顶部浮动保存提示：自动保存用轻量描边胶囊，手动保存用主色胶囊，滑入后自动淡出。 */
+    private fun showSaveBadge(text: String, subtle: Boolean) {
+        if (!::saveBadge.isInitialized) return
+        val p = palette()
+        badgeHide?.let { handler.removeCallbacks(it) }
+        saveBadge.animate().cancel()
+        saveBadge.text = text
+        saveBadge.background = if (subtle) roundedBg(p.surface, 18f, p.outline, 1) else roundedBg(p.primaryContainer, 18f, p.primary, 1)
+        saveBadge.setTextColor(if (subtle) p.onSurface else p.onPrimaryContainer)
+        saveBadge.visibility = View.VISIBLE
+        saveBadge.alpha = 0f
+        saveBadge.translationY = -dp(10).toFloat()
+        saveBadge.animate().alpha(1f).translationY(0f).setDuration(200)
+            .setInterpolator(android.view.animation.DecelerateInterpolator(1.4f)).start()
+        val hide = Runnable {
+            saveBadge.animate().alpha(0f).translationY(-dp(8).toFloat()).setDuration(260).withEndAction {
+                saveBadge.visibility = View.GONE
+                saveBadge.translationY = 0f
+            }.start()
+        }
+        badgeHide = hide
+        handler.postDelayed(hide, if (subtle) 1400 else 1700)
     }
 
     // ------------------------------------------------------------ preview / pdf
@@ -751,12 +837,18 @@ class EditorActivity : PinkBaseActivity() {
         val p = palette()
         selLine = -1
         selText = ""
-        previewSelBar.visibility = View.GONE
+        showPreviewSelBar(false)
         selHint.visibility = View.GONE
         editScroll.visibility = if (on) View.GONE else View.VISIBLE
-        toolbarHost.visibility = if (on) View.GONE else View.VISIBLE
+        toolbarArea.visibility = if (on) View.GONE else View.VISIBLE
         previewBar.visibility = if (on) View.VISIBLE else View.GONE
         previewView.visibility = if (on) View.VISIBLE else View.GONE
+        if (!on) {
+            toolbarHost.animate().cancel()
+            toolbarHost.visibility = if (toolbarCollapsed) View.GONE else View.VISIBLE
+            toolbarHost.alpha = 1f
+            toolbarHost.translationY = 0f
+        }
         updateSegments(p)
         if (on) {
             if (dirty) saveSilently()
@@ -779,9 +871,15 @@ class EditorActivity : PinkBaseActivity() {
                 val n = b - a
                 if (n > 0) {
                     selHint.text = "已选中 $n 个字 · 点下方「H1 标题 / 加粗 / 斜体…」即可套用格式"
-                    selHint.visibility = View.VISIBLE
-                } else {
+                    if (selHint.visibility != View.VISIBLE) {
+                        selHint.visibility = View.VISIBLE
+                        selHint.alpha = 0f
+                        selHint.translationY = dp(8).toFloat()
+                        selHint.animate().alpha(1f).translationY(0f).setDuration(180).start()
+                    }
+                } else if (selHint.visibility == View.VISIBLE) {
                     selHint.visibility = View.GONE
+                    selHint.alpha = 1f
                 }
             }
             handler.postDelayed(this, 350)
@@ -804,6 +902,27 @@ class EditorActivity : PinkBaseActivity() {
             end++
         }
         return end
+    }
+
+    /** 查看模式选区格式条的淡入 / 滑出动画。 */
+    private fun showPreviewSelBar(show: Boolean) {
+        if (!::previewSelBar.isInitialized) return
+        previewSelBar.animate().cancel()
+        if (show) {
+            if (previewSelBar.visibility != View.VISIBLE) {
+                previewSelBar.visibility = View.VISIBLE
+                previewSelBar.alpha = 0f
+                previewSelBar.translationY = dp(14).toFloat()
+            }
+            previewSelBar.animate().alpha(1f).translationY(0f).setDuration(180)
+                .setInterpolator(android.view.animation.DecelerateInterpolator(1.4f)).start()
+        } else if (previewSelBar.visibility == View.VISIBLE) {
+            previewSelBar.animate().alpha(0f).translationY(dp(10).toFloat()).setDuration(140).withEndAction {
+                previewSelBar.visibility = View.GONE
+                previewSelBar.alpha = 1f
+                previewSelBar.translationY = 0f
+            }.start()
+        }
     }
 
     /**
@@ -842,7 +961,7 @@ class EditorActivity : PinkBaseActivity() {
         restoring = false
         selLine = -1
         selText = ""
-        previewSelBar.visibility = View.GONE
+        showPreviewSelBar(false)
         markDirty()
         saveSilently()
         previewView.render(markdownForRender())

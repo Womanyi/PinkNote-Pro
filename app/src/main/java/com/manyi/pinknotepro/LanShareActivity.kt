@@ -54,7 +54,7 @@ class LanShareActivity : PinkBaseActivity() {
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(4), dp(6), dp(8), dp(2))
+            setPadding(dp(4), dp(6), dp(8), dp(4))
         }
         val back = iconButton(R.drawable.ic_back, R.color.weilian_on_surface_variant, background = false)
         back.setOnClickListener { finish(); slideOut() }

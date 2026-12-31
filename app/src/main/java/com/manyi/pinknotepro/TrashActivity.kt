@@ -43,7 +43,7 @@ class TrashActivity : PinkBaseActivity() {
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(4), dp(6), dp(8), dp(2))
+            setPadding(dp(4), dp(6), dp(8), dp(4))
         }
         val back = iconButton(R.drawable.ic_back, R.color.weilian_on_surface_variant, background = false)
         back.setOnClickListener { finish(); slideOut() }
@@ -94,7 +94,7 @@ class TrashActivity : PinkBaseActivity() {
                 toast("已恢复「${note.displayTitle()}」")
                 render()
             }
-            actions.addView(restore)
+            actions.addView(restore, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
             val delete = textButton("彻底删除", R.color.weilian_error)
             delete.setOnClickListener {
                 WeilianDialogs.confirm(this, "彻底删除", "「${note.displayTitle()}」及其附件将被永久删除，无法恢复。", "彻底删除", danger = true) {
@@ -103,7 +103,7 @@ class TrashActivity : PinkBaseActivity() {
                     render()
                 }
             }
-            actions.addView(delete)
+            actions.addView(delete, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             inner.addView(actions)
             listBox.addView(card, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
         }

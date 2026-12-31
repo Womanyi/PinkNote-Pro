@@ -292,7 +292,7 @@ class MainActivity : PinkBaseActivity() {
 
     private fun buildFab(p: Palette) {
         val wrap = FrameLayout(this).apply {
-            background = gradientBg(30f, p.primary, p.secondary)
+            background = gradientBg(30f, p.primary, p.secondary).apply { setStroke(dp(1), p.primary) }
             elevation = dp(6).toFloat()
             isClickable = true
             contentDescription = "新建笔记"
@@ -307,14 +307,21 @@ class MainActivity : PinkBaseActivity() {
         })
     }
 
-    private fun multiAction(label: String, color: Int, bg: Int, onClick: () -> Unit): TextView =
-        labelUi(label, 13f, color, true).apply {
+    private fun multiAction(label: String, color: Int, bg: Int, onClick: () -> Unit): TextView {
+        val p = palette()
+        return labelUi(label, 13f, color, true).apply {
             gravity = Gravity.CENTER
-            setPadding(dp(6), dp(10), dp(6), dp(10))
-            background = roundedBg(bg, 12f)
+            isFocusable = false
+            isFocusableInTouchMode = false
+            // 与其它按钮统一：40dp 高、12dp 圆角、1dp 边框
+            minHeight = dp(40)
+            minimumHeight = dp(40)
+            setPadding(dp(6), 0, dp(6), 0)
+            background = roundedBg(bg, 12f, if (bg == p.primary) p.primary else p.outline, 1)
             WeilianMotion.pressBounce(this)
             setOnClickListener { onClick() }
         }
+    }
 
     private fun buildMultiBar(p: Palette) {
         multiBar = LinearLayout(this).apply {
@@ -351,8 +358,37 @@ class MainActivity : PinkBaseActivity() {
         multiButton.text = if (multiSelectMode) "完成" else "多选"
         renderChips(p)
         renderList()
-        multiBar.visibility = if (multiSelectMode) View.VISIBLE else View.GONE
-        fab.visibility = if (multiSelectMode) View.GONE else View.VISIBLE
+        if (multiSelectMode) {
+            if (multiBar.visibility != View.VISIBLE) {
+                multiBar.visibility = View.VISIBLE
+                multiBar.alpha = 0f
+                multiBar.translationY = dp(24).toFloat()
+                multiBar.animate().alpha(1f).translationY(0f).setDuration(220)
+                    .setInterpolator(android.view.animation.DecelerateInterpolator(1.4f)).start()
+            }
+            fab.animate().cancel()
+            fab.isClickable = false
+            fab.animate().alpha(0f).scaleX(0.7f).scaleY(0.7f).setDuration(160).withEndAction { fab.visibility = View.GONE }.start()
+        } else {
+            if (multiBar.visibility == View.VISIBLE) {
+                multiBar.animate().cancel()
+                multiBar.animate().alpha(0f).translationY(dp(20).toFloat()).setDuration(160).withEndAction {
+                    multiBar.visibility = View.GONE
+                    multiBar.translationY = 0f
+                    multiBar.alpha = 1f
+                }.start()
+            }
+            if (fab.visibility != View.VISIBLE || fab.alpha < 1f) {
+                fab.animate().cancel()
+                fab.visibility = View.VISIBLE
+                fab.isClickable = true
+                fab.alpha = 0f
+                fab.scaleX = 0.7f
+                fab.scaleY = 0.7f
+                fab.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(220)
+                    .setInterpolator(android.view.animation.OvershootInterpolator(1.6f)).start()
+            }
+        }
     }
 
     private fun renderChips(p: Palette) {

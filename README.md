@@ -7,7 +7,7 @@
 - GitHub：[Womanyi/PinkNote-Pro](https://github.com/Womanyi/PinkNote-Pro)（公开仓库）
 - 作者：**ManYi（LuLu）**
 - 邮箱：**womanyi2023@outlook.com**
-- 版本：**1.0.0** · 2026-12-31
+- 版本：**1.0.1** · 2026-12-31
 - 包名：`com.manyi.pinknotepro`
 - 最低：Android 7.1（API 25）· targetSdk 34
 
@@ -20,7 +20,7 @@
 ## 功能
 
 - **微涟 M3 统一视觉**：粉紫渐变品牌头、20dp 圆角卡片、14dp 按钮/输入框、浅色与暮色两套 Material 3 配色（跟随系统 / 手动切换）。
-- **Markdown 编辑与实时高亮**：Markwon（`editor` 模块）在源码编辑时实时着色；工具栏按钮全部写明用途（H1 标题 / H2 副标题 / H3 小标题 / 加粗 / 斜体 / 删除线 / 行内代码 / 代码块 / 表格 / 公式 / 引用 / 列表 / 任务列表 / 分割线 / 链接 / 图片 / 附件 / 表情贴纸 / 撤销 / 重做）。
+- **Markdown 编辑与实时高亮**：Markwon（`editor` 模块）在源码编辑时实时着色；工具栏可一键「隐藏/展开工具」并带分组分隔线，按钮全部写明用途；自动保存/手动保存会在顶部滑出带时间的保存徽标，状态栏显示「未保存 · N 字 / 已保存 HH:mm」（H1 标题 / H2 副标题 / H3 小标题 / 加粗 / 斜体 / 删除线 / 行内代码 / 代码块 / 表格 / 公式 / 引用 / 列表 / 任务列表 / 分割线 / 链接 / 图片 / 附件 / 表情贴纸 / 撤销 / 重做）。
 - **选择一段文字即可套格式**（不懂 Markdown 也能用）：
   - 编辑模式：选中文字后出现提示条，点「H1 标题 / 加粗 / 斜体…」即可套用；标题支持多行/整段选中；选区包裹会自动加/去标记；选中文字后点工具按钮不会丢失选区。
   - 查看（预览）模式：选中文字自动浮现格式条（H1 标题、H2 副标题、H3 小标题、正文、加粗、斜体、删除线），修改即时回写 Markdown 源。
@@ -63,14 +63,14 @@
 
 ## 下载与安装
 
-从 GitHub Releases 下载最新 APK：`PinkNotePro-v1.0.0.apk`（见 [Releases](https://github.com/Womanyi/PinkNote-Pro/releases)）。
+从 GitHub Releases 下载最新 APK：`PinkNotePro-v1.0.1.apk`（见 [Releases](https://github.com/Womanyi/PinkNote-Pro/releases)）。
 
 - 通用 APK，不区分 ABI，不包含 native so。
 - Release 使用项目本地 RSA 4096 密钥签名（证书 DN：`CN=ManYi (LuLu), OU=PinkNotePro, O=ManYi`）。
 - SHA-256 见 `dist/SHA256.txt` 与 Release 附件。
 
 ```powershell
-adb install -r .\PinkNotePro-v1.0.0.apk
+adb install -r .\PinkNotePro-v1.0.1.apk
 ```
 
 ## 构建
@@ -130,7 +130,7 @@ app/src/main/assets/web/      markdown-it 15.3.0、KaTeX 0.19.6、highlight.js 1
 app/src/main/assets/docs/     应用内协议、免责声明、更新日志、开源许可
 docs/            用户协议、免责声明、版权与开源许可、设计规范（微涟 M3）、Markdown 与导出能力说明、测试报告、截图
 tools/           preview-selftest.js、vm/（ADB/CDP 模拟器测试辅助）
-dist/            PinkNotePro-v1.0.0.apk、SHA256.txt、sample_output/（实测导出的 .md 与 .pdf）
+dist/            PinkNotePro-v1.0.1.apk、SHA256.txt、sample_output/（实测导出的 .md 与 .pdf）
 ```
 
 ## 开源与致谢

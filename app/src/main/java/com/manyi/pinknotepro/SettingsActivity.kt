@@ -169,8 +169,6 @@ class SettingsActivity : PinkBaseActivity() {
                 setOnClickListener {
                     repo().updateSettings { Presets.apply(it, preset) }
                     applyThemeMode(preset.themeMode)
-                    val target = Presets.apply(settings(), preset)
-                    repo().updateSettings { Presets.apply(it, preset) }
                     recreate()
                 }
             }
@@ -278,7 +276,7 @@ class SettingsActivity : PinkBaseActivity() {
         aboutCard.addView(rowUi("作者与联系", "ManYi（LuLu） · womanyi2023@outlook.com", p, trailing = "复制邮箱") {
             FileOpener.copyText(this, "邮箱", "womanyi2023@outlook.com")
         })
-        aboutCard.addView(rowUi("版本", "PinkNote Pro 1.0.0 · GPL-3.0 · 离线优先，不收集任何数据", p))
+        aboutCard.addView(rowUi("版本", "PinkNote Pro 1.0.1 · GPL-3.0 · 离线优先，不收集任何数据", p))
         val crash = CrashGuard.latest(this)
         if (crash != null) {
             aboutCard.addView(rowUi("查看崩溃日志", "上次运行出过错 · 点这里复制日志内容", p, trailing = "查看") {
