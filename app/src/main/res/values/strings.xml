@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">PinkNote Pro</string>
+    <string name="app_author">ManYi（LuLu）</string>
+    <string name="app_email">womanyi2023@outlook.com</string>
+    <string name="cancel">取消</string>
+    <string name="confirm">确定</string>
+    <string name="close">关闭</string>
+    <string name="ok">好</string>
+    <string name="back">返回</string>
+    <string name="save">保存</string>
+    <string name="next">下一步</string>
+    <string name="start_write">开始写吧</string>
+    <string name="field_required">这里不能为空</string>
+</resources>

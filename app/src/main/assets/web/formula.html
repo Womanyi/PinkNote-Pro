@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<link rel="stylesheet" href="katex.min.css">
+<style>
+  html, body { margin: 0; padding: 0; background: transparent; }
+  body { font-family: -apple-system, "PingFang SC", "Noto Sans CJK SC", sans-serif; font-size: 15px; line-height: 1.6; color: #25203D; -webkit-text-size-adjust: 100%; }
+  #f { padding: 10px 12px; overflow-x: auto; overflow-y: hidden; min-height: 24px; }
+  #f .katex-display { margin: .3em 0; }
+  .hint { color: #A5A0BA; font-size: 12.5px; }
+  .err { color: #E5536C; font-family: monospace; font-size: 12.5px; white-space: pre-wrap; word-break: break-all; }
+</style>
+</head>
+<body>
+<div id="f"><span class="hint">输入 LaTeX 后在此预览</span></div>
+<script src="katex.min.js"></script>
+<script>
+(function () {
+  'use strict';
+  function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+  window.setFormula = function (tex, display) {
+    var el = document.getElementById('f');
+    if (!el) return;
+    var src = String(tex == null ? '' : tex);
+    if (!src.trim()) {
+      el.innerHTML = '<span class="hint">输入 LaTeX 后在此预览</span>';
+      return;
+    }
+    try {
+      if (typeof katex === 'undefined') { el.innerHTML = '<span class="err">KaTeX 未加载</span>'; return; }
+      katex.render(src, el, { displayMode: !!display, throwOnError: false, strict: 'ignore' });
+    } catch (e) {
+      el.innerHTML = '<span class="err">' + esc(e && e.message ? e.message : String(e)) + '</span>';
+    }
+  };
+  window.setFormulaTheme = function (fg, err) {
+    document.body.style.color = fg || '#25203D';
+    var st = document.getElementById('pn-theme');
+    if (!st) { st = document.createElement('style'); st.id = 'pn-theme'; document.head.appendChild(st); }
+    st.textContent = '.err{color:' + (err || '#E5536C') + ' !important;}';
+  };
+})();
+</script>
+</body>
+</html>
